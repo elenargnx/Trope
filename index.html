@@ -53,11 +53,10 @@
     };
   </script>
 
-  <!-- Chart.js -->
+  <!-- Chart.js, Lucide Icons & Scanner Code-barres -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-
-  <!-- Lucide Icons -->
   <script src="https://unpkg.com/lucide@0.344.0/dist/umd/lucide.min.js"></script>
+  <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
 
   <style>
     :root {
@@ -204,6 +203,10 @@
       -webkit-text-fill-color: #2D3A47;
       color: #2D3A47;
       resize: none;
+    }
+    #isbn-reader video {
+      width: 100% !important;
+      border-radius: 0.75rem;
     }
   </style>
 </head>
@@ -372,6 +375,55 @@
       <form id="book-form" class="p-5 sm:p-6 overflow-y-auto overflow-x-hidden space-y-5 flex-1">
         <input type="hidden" id="f-id" />
 
+        <!-- Bloc Recherche Multi-Bases + Scanner Caméra (affiché en mode édition / ajout) -->
+        <div id="isbn-search-block" class="p-3.5 rounded-2xl bg-vanille border border-poudre space-y-2.5 hidden">
+          <label class="block text-xs font-semibold text-vieuxrose">
+            Recherche auto (Google Books + Open Library + BnF)
+          </label>
+          <div class="flex gap-2">
+            <input
+              type="text"
+              id="isbn-search-input"
+              onkeydown="if(event.key==='Enter'){event.preventDefault();searchBookByISBNOrTitle();}"
+              placeholder="ISBN / EAN ou titre"
+              class="flex-1 min-w-0 px-3 py-2 rounded-xl border border-bleugris/40 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-vieuxrose/40"
+            />
+            <button
+              type="button"
+              id="btn-scan-isbn"
+              onclick="toggleBarcodeScanner()"
+              title="Scanner le code-barres"
+              class="px-3 py-2 rounded-xl bg-poudre/70 hover:bg-poudre text-vieuxrose text-xs font-semibold shrink-0 transition inline-flex items-center gap-1"
+            >
+              <i data-lucide="camera" class="w-4 h-4"></i>
+              <span class="hidden sm:inline">Scanner</span>
+            </button>
+            <button
+              type="button"
+              onclick="searchBookByISBNOrTitle()"
+              class="px-4 py-2 rounded-xl bg-vieuxrose hover:bg-vieuxroseDark text-vanille text-xs font-semibold shrink-0 transition"
+            >
+              Chercher
+            </button>
+          </div>
+
+          <div id="scanner-wrapper" class="hidden space-y-2 pt-2">
+            <div id="isbn-reader" class="w-full rounded-xl overflow-hidden border border-bleugris/30 bg-black/90"></div>
+            <p id="scanner-status" class="text-[11px] text-bleuprofond/70 text-center">
+              Pointe la caméra vers le code-barres au dos du livre (978... / 979...).
+            </p>
+            <button
+              type="button"
+              onclick="stopBarcodeScanner()"
+              class="w-full py-1.5 rounded-xl text-xs font-medium border border-bleugris/40 text-bleuprofond hover:bg-white transition"
+            >
+              Fermer la caméra
+            </button>
+          </div>
+
+          <div id="isbn-search-results" class="space-y-1.5 max-h-60 overflow-y-auto"></div>
+        </div>
+
         <div class="flex flex-col sm:flex-row gap-5 items-start">
           <div class="w-28 sm:w-32 shrink-0 mx-auto sm:mx-0">
             <img id="f-cover-preview" src="" alt="Aperçu couverture" class="book-cover w-full bg-poudre/30 border border-bleugris/20" />
@@ -399,8 +451,8 @@
               <input type="text" id="f-saga" placeholder="Ex: Dream Harbor" class="w-full px-3.5 py-2.5 rounded-xl border border-bleugris/40 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-vieuxrose/40" />
             </div>
             <div>
-              <label class="block text-xs font-semibold text-bleuprofond/80 mb-1">Tome (optionnel)</label>
-              <input type="text" id="f-tome" placeholder="Ex: 2" class="w-full px-3.5 py-2.5 rounded-xl border border-bleugris/40 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-vieuxrose/40" />
+              <label class="block text-xs font-semibold text-bleuprofond/80 mb-1">Tome / ISBN (EAN)</label>
+              <input type="text" id="f-ean" placeholder="Ex: 978..." class="w-full px-3.5 py-2.5 rounded-xl border border-bleugris/40 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-vieuxrose/40" />
             </div>
             <div class="sm:col-span-2" id="f-cover-url-wrapper">
               <label class="block text-xs font-semibold text-bleuprofond/80 mb-1">URL de la couverture (lien Google Drive / ImgBB)</label>
@@ -550,9 +602,10 @@
 
   <script>
     /* =========================================================================
-    1. URL APPS SCRIPT & CLÉS DE STOCKAGE
+    1. URL APPS SCRIPT, CLÉ GOOGLE BOOKS & CLÉS DE STOCKAGE
     ========================================================================= */
     const DEFAULT_SHEET_URL = 'https://script.google.com/macros/s/AKfycbxHP4p1pu6DrCqhBLT7CkXDnSBoB6UPUrL7NClQNuzjy0J2dIQY9fc1VRvPaTkAz4PgIQ/exec';
+    const GOOGLE_BOOKS_API_KEY = 'AIzaSyCpnea2fAT4MmcXPiOTC1qEaiQURBD9lfc';
     const STORAGE_KEY_BOOKS = 'rr_books_v1';
     const STORAGE_KEY_SETTINGS = 'rr_settings_v1';
     const STORAGE_KEY_PIN = 'rr_pin_v1';
@@ -565,6 +618,20 @@
       ['#6E5469', '#FFF7E6'], ['#4F6D7A', '#FFF7E6'], ['#8C4D54', '#F7C8D3'],
       ['#5A6E58', '#FFF7E6'], ['#3D4E60', '#FFF7E6'], ['#C48B9F', '#2D3A47']
     ];
+
+    function escapeHtml(str) {
+      return String(str || '').replace(/[&<>"']/g, s => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[s]));
+    }
+
+    function normalizeText(str) {
+      return String(str || '')
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-z0-9]/g, '');
+    }
 
     function generateCoverSVG(titre = 'Livre', auteur = '', seed = 0) {
       const idx = Math.abs((titre.length * 7 + auteur.length * 3 + seed)) % COVER_PALETTES.length;
@@ -724,27 +791,27 @@
     }
 
     /* =========================================================================
-    3. JEU DE DONNÉES D'EXEMPLE RÉALISTE (18 LIVRES)
+    3. JEU DE DONNÉES D'EXEMPLE (18 LIVRES)
     ========================================================================= */
     const DEFAULT_BOOKS = [
-      { id: 'b1', titre: 'Dream Harbor - 2 La librairie du Cinnamon Roll', saga: 'Dream Harbor', tome: '2', auteur: 'Laurie Gilmore', maison_edition: 'Hugo Roman', genre: 'Romance, Feel-good', couverture_url: '', resume: 'Une librairie cosy, des indices mystérieux laissés entre les pages et une romance automnale irrésistible.', statut: 'en cours', note: 0, avis: '', pages_totales: 361, pages_lues: 108, date_debut: '2026-11-25', date_fin: '', date_achat: '2026-11-10', prix_achat: 17.50 },
-      { id: 'b2', titre: 'The love hypothesis', saga: '', tome: '', auteur: 'Ali Hazelwood', maison_edition: 'Hauteville', genre: 'Romance, Contemporain', couverture_url: '', resume: 'Pour convaincre sa meilleure amie qu’elle a tourné la page, Olive embrasse le premier homme venu : le redoutable Dr Carlsen.', statut: 'terminé', note: 4, avis: 'Une lecture hyper fluide et drôle, j’ai adoré l’alchimie entre Olive et Adam.', pages_totales: 447, pages_lues: 447, date_debut: '2026-11-15', date_fin: '2026-11-17', date_achat: '2026-10-20', prix_achat: 18.00 },
-      { id: 'b3', titre: 'Grand mariage petits meurtres et mauvais esprits', saga: '', tome: '', auteur: 'Érine Kova', maison_edition: 'Hugo Roman', genre: 'Fantasy, Humour', couverture_url: '', resume: 'Entre un mariage chaotique, des malédictions familiales et des enquêtes surnaturelles, rien ne se passe comme prévu.', statut: 'terminé', note: 2, avis: 'Lecture rapide mais je n’ai pas accroché à l’humour.', pages_totales: 328, pages_lues: 328, date_debut: '2026-11-18', date_fin: '2026-11-19', date_achat: '2026-11-02', prix_achat: 16.90 },
-      { id: 'b4', titre: 'Les héritiers du chaos - 1 Le pacte de sang', saga: 'Les héritiers du chaos', tome: '1', auteur: 'Laura S. Wild', maison_edition: 'Hugo Roman', genre: 'Romantasy', couverture_url: '', resume: 'Un pacte interdit dans un royaume déchiré par la magie et les complots.', statut: 'terminé', note: 4, avis: 'Très bon univers, j’ai hâte de lire la suite.', pages_totales: 384, pages_lues: 384, date_debut: '2026-10-17', date_fin: '2026-10-24', date_achat: '2026-09-15', prix_achat: 19.00 },
-      { id: 'b5', titre: "As - 1 L'as de coeur", saga: 'As', tome: '1', auteur: 'Morgan Moncomble', maison_edition: 'Hugo Poche', genre: 'Romance, Thriller', couverture_url: '', resume: 'Un jeu de séduction dangereux au cœur d’un casino clandestin.', statut: 'terminé', note: 3, avis: 'Sympa mais pas mon préféré de l’autrice.', pages_totales: 533, pages_lues: 533, date_debut: '2026-10-05', date_fin: '2026-10-17', date_achat: '2026-08-22', prix_achat: 9.20 },
-      { id: 'b6', titre: 'The half king', saga: '', tome: '', auteur: 'Melissa Landers', maison_edition: 'De Saxus', genre: 'Fantasy, Romantasy', couverture_url: '', resume: 'Une voyante est forcée de servir un roi maudit mi-homme mi-ombre.', statut: 'terminé', note: 4, avis: 'Captivant du début à la fin !', pages_totales: 507, pages_lues: 507, date_debut: '2026-09-26', date_fin: '2026-09-28', date_achat: '2026-09-01', prix_achat: 22.90 },
-      { id: 'b7', titre: 'Twisted - 1 Love', saga: 'Twisted', tome: '1', auteur: 'Ana Huang', maison_edition: 'Hugo Roman', genre: 'Romance', couverture_url: '', resume: 'Il a un cœur de glace, elle est un rayon de soleil. Il est le meilleur ami de son frère.', statut: 'terminé', note: 4, avis: 'Addictif !', pages_totales: 404, pages_lues: 404, date_debut: '2026-09-17', date_fin: '2026-09-18', date_achat: '2026-07-10', prix_achat: 17.00 },
-      { id: 'b8', titre: 'Dirty Air - 1 Throttled', saga: 'Dirty Air', tome: '1', auteur: 'Lauren Asher', maison_edition: 'Hugo Roman', genre: 'Romance, Sport', couverture_url: '', resume: 'L’univers impitoyable de la Formule 1 et une romance interdite.', statut: 'terminé', note: 3, avis: 'Bonne lecture d’été.', pages_totales: 442, pages_lues: 442, date_debut: '2026-09-04', date_fin: '2026-09-16', date_achat: '2026-06-18', prix_achat: 17.50 },
-      { id: 'b9', titre: 'Windy City - 2 The right move', saga: 'Windy City', tome: '2', auteur: 'Liz Tomforde', maison_edition: 'Hugo Roman', genre: 'Romance, Sport', couverture_url: '', resume: 'Une colocation forcée avec un joueur de basket solitaire.', statut: 'terminé', note: 4, avis: 'Ryan Shay est incroyable.', pages_totales: 640, pages_lues: 640, date_debut: '2026-08-31', date_fin: '2026-09-03', date_achat: '2026-08-05', prix_achat: 18.50 },
-      { id: 'b10', titre: 'Chestnut Springs - 5 Hopeless', saga: 'Chestnut Springs', tome: '5', auteur: 'Elsie Silver', maison_edition: 'Hugo Roman', genre: 'Romance', couverture_url: '', resume: 'Retour au ranch pour le dernier tome de la saga Chestnut Springs.', statut: 'terminé', note: 5, avis: 'Un immense coup de cœur, le meilleur de la saga !', pages_totales: 464, pages_lues: 464, date_debut: '2026-05-12', date_fin: '2026-05-16', date_achat: '2026-04-28', prix_achat: 17.00 },
-      { id: 'b11', titre: 'Bride - 1 Bride', saga: 'Bride', tome: '1', auteur: 'Ali Hazelwood', maison_edition: 'Nox Albin Michel', genre: 'Romantasy', couverture_url: '', resume: 'Un mariage arrangé entre une vampire et le chef des loups-garous.', statut: 'terminé', note: 5, avis: 'Dévoré d’une traite !', pages_totales: 496, pages_lues: 496, date_debut: '2025-06-15', date_fin: '2025-06-18', date_achat: '2025-05-30', prix_achat: 21.90 },
-      { id: 'b12', titre: "Adeline - 1 L'ombre d'Adeline", saga: 'Adeline', tome: '1', auteur: 'H.D. Carlton', maison_edition: 'Hugo Roman', genre: 'Dark Romance', couverture_url: '', resume: 'Entre un manoir mystérieux et un harceleur dangereux, Adeline doit survivre.', statut: 'non lu', note: 0, avis: '', pages_totales: 540, pages_lues: 0, date_debut: '', date_fin: '', date_achat: '2026-11-28', prix_achat: 18.00 },
-      { id: 'b13', titre: 'Bodyguard - 5 Oscar', saga: 'Bodyguard', tome: '5', auteur: 'Laura S. Wild', maison_edition: 'Hugo Roman', genre: 'Romance', couverture_url: '', resume: 'Le dernier tome de la famille Bodyguard.', statut: 'non lu', note: 0, avis: '', pages_totales: 420, pages_lues: 0, date_debut: '', date_fin: '', date_achat: '2026-10-12', prix_achat: 17.00 },
-      { id: 'b14', titre: 'Seasons - 4 Un été pour te retrouver', saga: 'Seasons', tome: '4', auteur: 'Morgan Moncomble', maison_edition: 'Hugo Roman', genre: 'Romance, Thriller', couverture_url: '', resume: 'Le final tant attendu de la saga Seasons.', statut: 'non lu', note: 0, avis: '', pages_totales: 480, pages_lues: 0, date_debut: '', date_fin: '', date_achat: '2026-12-01', prix_achat: 18.50 },
-      { id: 'b15', titre: 'Vancouver Storm - 2 The fake out', saga: 'Vancouver Storm', tome: '2', auteur: 'Stephanie Archer', maison_edition: 'Hugo Roman', genre: 'Romance, Sport', couverture_url: '', resume: 'Un faux couple avec le capitaine de l’équipe de hockey.', statut: 'non lu', note: 0, avis: '', pages_totales: 410, pages_lues: 0, date_debut: '', date_fin: '', date_achat: '2026-12-04', prix_achat: 17.00 },
-      { id: 'b16', titre: 'Dreamland billionaires - 1 The fine print', saga: 'Dreamland billionaires', tome: '1', auteur: 'Lauren Asher', maison_edition: 'Hugo Roman', genre: 'Romance', couverture_url: '', resume: 'Zahra est engagée pour réinventer le parc d’attractions le plus exigeant du monde.', statut: 'wishlist', note: 0, avis: '', pages_totales: 448, pages_lues: 0, date_debut: '', date_fin: '', date_achat: '', prix_achat: 17.50 },
-      { id: 'b17', titre: 'Love on the brain', saga: '', tome: '', auteur: 'Ali Hazelwood', maison_edition: 'Hauteville', genre: 'Romance, Contemporain', couverture_url: '', resume: 'Une neuroscientifique doit collaborer avec son rival de toujours.', statut: 'wishlist', note: 0, avis: '', pages_totales: 384, pages_lues: 0, date_debut: '', date_fin: '', date_achat: '', prix_achat: 18.00 },
-      { id: 'b18', titre: 'Burning for a Yakuza', saga: '', tome: '', auteur: 'Romy Lynn', maison_edition: 'Addictives', genre: 'Dark Romance', couverture_url: '', resume: 'Une passion interdite dans les bas-fonds de Tokyo.', statut: 'dnf', note: 1, avis: 'Abandonné à la page 80, je n’accrochais pas aux personnages.', pages_totales: 390, pages_lues: 80, date_debut: '2026-03-02', date_fin: '', date_achat: '2026-02-14', prix_achat: 15.90 }
+      { id: 'b1', titre: 'Dream Harbor - 2 La librairie du Cinnamon Roll', saga: 'Dream Harbor', tome: '2', auteur: 'Laurie Gilmore', maison_edition: 'Hugo Roman', genre: 'Romance, Feel-good', couverture_url: '', resume: 'Une librairie cosy, des indices mystérieux laissés entre les pages et une romance automnale irrésistible.', statut: 'en cours', note: 0, avis: '', pages_totales: 361, pages_lues: 108, date_debut: '2026-11-25', date_fin: '', date_achat: '2026-11-10', prix_achat: 17.50, ean: '' },
+      { id: 'b2', titre: 'The love hypothesis', saga: '', tome: '', auteur: 'Ali Hazelwood', maison_edition: 'Hauteville', genre: 'Romance, Contemporain', couverture_url: '', resume: 'Pour convaincre sa meilleure amie qu’elle a tourné la page, Olive embrasse le premier homme venu : le redoutable Dr Carlsen.', statut: 'terminé', note: 4, avis: 'Une lecture hyper fluide et drôle.', pages_totales: 447, pages_lues: 447, date_debut: '2026-11-15', date_fin: '2026-11-17', date_achat: '2026-10-20', prix_achat: 18.00, ean: '' },
+      { id: 'b3', titre: 'Grand mariage petits meurtres et mauvais esprits', saga: '', tome: '', auteur: 'Érine Kova', maison_edition: 'Hugo Roman', genre: 'Fantasy, Humour', couverture_url: '', resume: 'Entre un mariage chaotique, des malédictions familiales et des enquêtes surnaturelles, rien ne se passe comme prévu.', statut: 'terminé', note: 2, avis: 'Lecture rapide.', pages_totales: 328, pages_lues: 328, date_debut: '2026-11-18', date_fin: '2026-11-19', date_achat: '2026-11-02', prix_achat: 16.90, ean: '' },
+      { id: 'b4', titre: 'Les héritiers du chaos - 1 Le pacte de sang', saga: 'Les héritiers du chaos', tome: '1', auteur: 'Laura S. Wild', maison_edition: 'Hugo Roman', genre: 'Romantasy', couverture_url: '', resume: 'Un pacte interdit dans un royaume déchiré par la magie et les complots.', statut: 'terminé', note: 4, avis: 'Très bon univers.', pages_totales: 384, pages_lues: 384, date_debut: '2026-10-17', date_fin: '2026-10-24', date_achat: '2026-09-15', prix_achat: 19.00, ean: '' },
+      { id: 'b5', titre: "As - 1 L'as de coeur", saga: 'As', tome: '1', auteur: 'Morgan Moncomble', maison_edition: 'Hugo Poche', genre: 'Romance, Thriller', couverture_url: '', resume: 'Un jeu de séduction dangereux au cœur d’un casino clandestin.', statut: 'terminé', note: 3, avis: 'Sympa.', pages_totales: 533, pages_lues: 533, date_debut: '2026-10-05', date_fin: '2026-10-17', date_achat: '2026-08-22', prix_achat: 9.20, ean: '' },
+      { id: 'b6', titre: 'The half king', saga: '', tome: '', auteur: 'Melissa Landers', maison_edition: 'De Saxus', genre: 'Fantasy, Romantasy', couverture_url: '', resume: 'Une voyante est forcée de servir un roi maudit mi-homme mi-ombre.', statut: 'terminé', note: 4, avis: 'Captivant !', pages_totales: 507, pages_lues: 507, date_debut: '2026-09-26', date_fin: '2026-09-28', date_achat: '2026-09-01', prix_achat: 22.90, ean: '' },
+      { id: 'b7', titre: 'Twisted - 1 Love', saga: 'Twisted', tome: '1', auteur: 'Ana Huang', maison_edition: 'Hugo Roman', genre: 'Romance', couverture_url: '', resume: 'Il a un cœur de glace, elle est un rayon de soleil.', statut: 'terminé', note: 4, avis: 'Addictif !', pages_totales: 404, pages_lues: 404, date_debut: '2026-09-17', date_fin: '2026-09-18', date_achat: '2026-07-10', prix_achat: 17.00, ean: '' },
+      { id: 'b8', titre: 'Dirty Air - 1 Throttled', saga: 'Dirty Air', tome: '1', auteur: 'Lauren Asher', maison_edition: 'Hugo Roman', genre: 'Romance, Sport', couverture_url: '', resume: 'L’univers impitoyable de la Formule 1 et une romance interdite.', statut: 'terminé', note: 3, avis: 'Bonne lecture d’été.', pages_totales: 442, pages_lues: 442, date_debut: '2026-09-04', date_fin: '2026-09-16', date_achat: '2026-06-18', prix_achat: 17.50, ean: '' },
+      { id: 'b9', titre: 'Windy City - 2 The right move', saga: 'Windy City', tome: '2', auteur: 'Liz Tomforde', maison_edition: 'Hugo Roman', genre: 'Romance, Sport', couverture_url: '', resume: 'Une colocation forcée avec un joueur de basket solitaire.', statut: 'terminé', note: 4, avis: 'Ryan Shay est incroyable.', pages_totales: 640, pages_lues: 640, date_debut: '2026-08-31', date_fin: '2026-09-03', date_achat: '2026-08-05', prix_achat: 18.50, ean: '' },
+      { id: 'b10', titre: 'Chestnut Springs - 5 Hopeless', saga: 'Chestnut Springs', tome: '5', auteur: 'Elsie Silver', maison_edition: 'Hugo Roman', genre: 'Romance', couverture_url: '', resume: 'Retour au ranch pour le dernier tome.', statut: 'terminé', note: 5, avis: 'Immense coup de cœur !', pages_totales: 464, pages_lues: 464, date_debut: '2026-05-12', date_fin: '2026-05-16', date_achat: '2026-04-28', prix_achat: 17.00, ean: '' },
+      { id: 'b11', titre: 'Bride - 1 Bride', saga: 'Bride', tome: '1', auteur: 'Ali Hazelwood', maison_edition: 'Nox Albin Michel', genre: 'Romantasy', couverture_url: '', resume: 'Un mariage arrangé entre une vampire et le chef des loups-garous.', statut: 'terminé', note: 5, avis: 'Dévoré d’une traite !', pages_totales: 496, pages_lues: 496, date_debut: '2025-06-15', date_fin: '2025-06-18', date_achat: '2025-05-30', prix_achat: 21.90, ean: '' },
+      { id: 'b12', titre: "Adeline - 1 L'ombre d'Adeline", saga: 'Adeline', tome: '1', auteur: 'H.D. Carlton', maison_edition: 'Hugo Roman', genre: 'Dark Romance', couverture_url: '', resume: 'Entre un manoir mystérieux et un harceleur dangereux.', statut: 'non lu', note: 0, avis: '', pages_totales: 540, pages_lues: 0, date_debut: '', date_fin: '', date_achat: '2026-11-28', prix_achat: 18.00, ean: '' },
+      { id: 'b13', titre: 'Bodyguard - 5 Oscar', saga: 'Bodyguard', tome: '5', auteur: 'Laura S. Wild', maison_edition: 'Hugo Roman', genre: 'Romance', couverture_url: '', resume: 'Le dernier tome de la famille Bodyguard.', statut: 'non lu', note: 0, avis: '', pages_totales: 420, pages_lues: 0, date_debut: '', date_fin: '', date_achat: '2026-10-12', prix_achat: 17.00, ean: '' },
+      { id: 'b14', titre: 'Seasons - 4 Un été pour te retrouver', saga: 'Seasons', tome: '4', auteur: 'Morgan Moncomble', maison_edition: 'Hugo Roman', genre: 'Romance, Thriller', couverture_url: '', resume: 'Le final tant attendu de la saga Seasons.', statut: 'non lu', note: 0, avis: '', pages_totales: 480, pages_lues: 0, date_debut: '', date_fin: '', date_achat: '2026-12-01', prix_achat: 18.50, ean: '' },
+      { id: 'b15', titre: 'Vancouver Storm - 2 The fake out', saga: 'Vancouver Storm', tome: '2', auteur: 'Stephanie Archer', maison_edition: 'Hugo Roman', genre: 'Romance, Sport', couverture_url: '', resume: 'Un faux couple avec le capitaine de l’équipe de hockey.', statut: 'non lu', note: 0, avis: '', pages_totales: 410, pages_lues: 0, date_debut: '', date_fin: '', date_achat: '2026-12-04', prix_achat: 17.00, ean: '' },
+      { id: 'b16', titre: 'Dreamland billionaires - 1 The fine print', saga: 'Dreamland billionaires', tome: '1', auteur: 'Lauren Asher', maison_edition: 'Hugo Roman', genre: 'Romance', couverture_url: '', resume: 'Zahra réinvente le parc d’attractions.', statut: 'wishlist', note: 0, avis: '', pages_totales: 448, pages_lues: 0, date_debut: '', date_fin: '', date_achat: '', prix_achat: 17.50, ean: '' },
+      { id: 'b17', titre: 'Love on the brain', saga: '', tome: '', auteur: 'Ali Hazelwood', maison_edition: 'Hauteville', genre: 'Romance, Contemporain', couverture_url: '', resume: 'Une neuroscientifique doit collaborer avec son rival.', statut: 'wishlist', note: 0, avis: '', pages_totales: 384, pages_lues: 0, date_debut: '', date_fin: '', date_achat: '', prix_achat: 18.00, ean: '' },
+      { id: 'b18', titre: 'Burning for a Yakuza', saga: '', tome: '', auteur: 'Romy Lynn', maison_edition: 'Addictives', genre: 'Dark Romance', couverture_url: '', resume: 'Une passion interdite dans les bas-fonds de Tokyo.', statut: 'dnf', note: 1, avis: 'Abandonné à la page 80.', pages_totales: 390, pages_lues: 80, date_debut: '2026-03-02', date_fin: '', date_achat: '2026-02-14', prix_achat: 15.90, ean: '' }
     ];
 
     /* =========================================================================
@@ -777,10 +844,12 @@
         month: 11
       },
       rouletteBook: null,
+      randomPalList: [],
       quickPageBookId: null
     };
 
     let charts = {};
+    let html5QrCodeInstance = null;
 
     function loadState() {
       try {
@@ -859,6 +928,7 @@
         } else if (data.status === 'ok' && Array.isArray(data.books)) {
           localStorage.setItem(STORAGE_KEY_PIN, pin);
           state.books = data.books;
+          state.randomPalList = [];
           state.settings.lastSync = new Date().toISOString();
           saveState();
           lockScreen.classList.add('hidden');
@@ -916,30 +986,6 @@
       }
     }
 
-    async function autoPullFromSheet() {
-      const url = (state.settings.sheetUrl || DEFAULT_SHEET_URL).trim();
-      const pin = getSavedPin();
-      if (!url || !pin) return;
-      updateSyncStatusUI('Mise à jour...');
-      try {
-        const sep = url.includes('?') ? '&' : '?';
-        const res = await fetch(`${url}${sep}pin=${encodeURIComponent(pin)}&action=get&t=${Date.now()}`);
-        const data = await res.json();
-        if (data.status === 'unauthorized') {
-          lockApp('Code PIN incorrect.');
-          return;
-        }
-        if (data.status === 'ok' && Array.isArray(data.books)) {
-          state.books = data.books;
-          state.settings.lastSync = new Date().toISOString();
-          saveState();
-          renderPage();
-        }
-      } catch (e) {
-        updateSyncStatusUI('Hors ligne (local)');
-      }
-    }
-
     /* =========================================================================
     5. NAVIGATION
     ========================================================================= */
@@ -984,8 +1030,23 @@
     }
 
     /* =========================================================================
-    6. PAGE ACCUEIL (DASHBOARD)
+    6. PAGE ACCUEIL (4 DERNIÈRES LECTURES + 10 IDÉES DE MA PAL)
     ========================================================================= */
+    function getRandomPalBooks(count = 10) {
+      const pal = state.books.filter(b => b.statut === 'non lu' && !isSold(b));
+      const shuffled = [...pal];
+      for (let i = shuffled.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+      }
+      return shuffled.slice(0, count);
+    }
+
+    function shufflePalList() {
+      state.randomPalList = getRandomPalBooks(10);
+      renderPage();
+    }
+
     function renderHome(container) {
       const currentYear = 2026;
       const readBooksAll = state.books.filter(isBookRead);
@@ -994,9 +1055,24 @@
       const goalPct = Math.min(100, Math.round((readBooksYear.length / goal) * 100));
 
       const inProgress = state.books.filter(b => b.statut === 'en cours');
+
+      // 4 dernières lectures terminées
       const latestRead = [...readBooksAll]
         .sort((a, b) => (b.date_fin || '').localeCompare(a.date_fin || ''))
-        .slice(0, 6);
+        .slice(0, 4);
+
+      // 10 livres aléatoires de la PAL
+      if (!Array.isArray(state.randomPalList) || state.randomPalList.length === 0) {
+        state.randomPalList = getRandomPalBooks(10);
+      }
+      const randomPalHtml = state.randomPalList.length > 0
+        ? state.randomPalList.map(b => `
+            <button type="button" onclick="openBookModal('${b.id}')" class="w-full flex items-center gap-3 p-2 rounded-xl bg-vanille/70 hover:bg-poudre/30 border border-bleugris/20 text-left transition group">
+              <img src="${getCoverUrl(b)}" ${getFallbackCoverAttr(b)} alt="${escapeHtml(b.titre)}" class="w-9 h-14 object-cover rounded-lg shrink-0 bg-poudre/20 shadow-sm" />
+              <span class="font-medium text-xs sm:text-sm text-bleuprofond group-hover:text-vieuxrose line-clamp-2 leading-snug">${escapeHtml(b.titre)}</span>
+            </button>
+          `).join('')
+        : `<p class="text-xs italic text-bleuprofond/55 text-center py-4">Aucun livre dans ta PAL pour le moment.</p>`;
 
       const inProgressHtml = inProgress.length > 0 ? inProgress.map(book => {
         const tot = Number(book.pages_totales) || 1;
@@ -1006,11 +1082,11 @@
         const timeLeft = formatMinutesToHM(estimateReadingMinutes(tot - read));
         return `
           <div class="soft-card p-5 flex flex-col sm:flex-row gap-4 sm:gap-5 items-center sm:items-start">
-            <img src="${getCoverUrl(book)}" ${getFallbackCoverAttr(book)} onclick="openBookModal('${book.id}')" class="book-cover w-24 sm:w-28 shrink-0 cursor-pointer hover:opacity-95 transition" alt="${book.titre}" />
+            <img src="${getCoverUrl(book)}" ${getFallbackCoverAttr(book)} onclick="openBookModal('${book.id}')" class="book-cover w-24 sm:w-28 shrink-0 cursor-pointer hover:opacity-95 transition" alt="${escapeHtml(book.titre)}" />
             <div class="flex-1 w-full text-center sm:text-left">
               <span class="inline-block px-2.5 py-0.5 rounded-full text-[11px] font-semibold badge-encours mb-2">Lecture en cours</span>
-              <h3 onclick="openBookModal('${book.id}')" class="font-playfair font-bold text-xl text-bleuprofond cursor-pointer hover:text-vieuxrose transition">${book.titre}</h3>
-              <p class="font-cormorant italic text-lg text-bleuprofond/75 mb-3">${book.auteur}</p>
+              <h3 onclick="openBookModal('${book.id}')" class="font-playfair font-bold text-xl text-bleuprofond cursor-pointer hover:text-vieuxrose transition">${escapeHtml(book.titre)}</h3>
+              <p class="font-cormorant italic text-lg text-bleuprofond/75 mb-3">${escapeHtml(book.auteur)}</p>
               <div class="space-y-1.5 mb-3">
                 <div class="flex justify-between text-xs font-medium">
                   <span>${read} / ${tot} pages</span>
@@ -1047,11 +1123,11 @@
 
       const rouletteHtml = state.rouletteBook ? `
         <div class="mt-4 p-4 rounded-2xl bg-vanille border border-poudre flex items-center gap-4 animate-reveal">
-          <img src="${getCoverUrl(state.rouletteBook)}" ${getFallbackCoverAttr(state.rouletteBook)} class="book-cover w-16 shrink-0" alt="${state.rouletteBook.titre}" />
+          <img src="${getCoverUrl(state.rouletteBook)}" ${getFallbackCoverAttr(state.rouletteBook)} class="book-cover w-16 shrink-0" alt="${escapeHtml(state.rouletteBook.titre)}" />
           <div class="flex-1 min-w-0">
             <p class="text-[10px] uppercase tracking-wider font-semibold text-vieuxrose">Suggestion du destin</p>
-            <h4 class="font-playfair font-bold text-base text-bleuprofond truncate">${state.rouletteBook.titre}</h4>
-            <p class="font-cormorant italic text-sm text-bleuprofond/70">${state.rouletteBook.auteur} · ${state.rouletteBook.pages_totales} p.</p>
+            <h4 class="font-playfair font-bold text-base text-bleuprofond truncate">${escapeHtml(state.rouletteBook.titre)}</h4>
+            <p class="font-cormorant italic text-sm text-bleuprofond/70">${escapeHtml(state.rouletteBook.auteur)} · ${state.rouletteBook.pages_totales} p.</p>
             <button onclick="openBookModal('${state.rouletteBook.id}')" class="mt-1.5 text-xs font-semibold text-vieuxrose hover:underline">Voir la fiche →</button>
           </div>
         </div>
@@ -1061,7 +1137,7 @@
         <section class="mb-6 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
           <div>
             <p class="text-xs font-semibold uppercase tracking-widest text-vieuxrose/80 mb-1">${getTodayLongFR()}</p>
-            <h2 class="font-playfair font-bold text-3xl sm:text-4xl text-bleuprofond">Bonjour <span class="text-vieuxrose">${state.settings.prenom}</span></h2>
+            <h2 class="font-playfair font-bold text-3xl sm:text-4xl text-bleuprofond">Bonjour <span class="text-vieuxrose">${escapeHtml(state.settings.prenom)}</span></h2>
             <p class="font-cormorant italic text-lg text-bleuprofond/70">Prête pour quelques pages de douceur aujourd'hui ?</p>
           </div>
           <div class="flex flex-wrap gap-2">
@@ -1122,12 +1198,12 @@
                 <h3 class="font-playfair font-bold text-xl text-bleuprofond">Dernières lectures terminées</h3>
                 <button onclick="state.library.statusTab='terminé'; navigate('library');" class="text-xs font-semibold text-vieuxrose hover:underline">Tout voir →</button>
               </div>
-              <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+              <div class="grid grid-cols-2 sm:grid-cols-4 gap-4">
                 ${latestRead.map(book => `
                   <div onclick="openBookModal('${book.id}')" class="soft-card soft-card-hover p-3 cursor-pointer flex flex-col">
-                    <img src="${getCoverUrl(book)}" ${getFallbackCoverAttr(book)} class="book-cover w-full mb-2.5" alt="${book.titre}" />
-                    <h4 class="font-playfair font-bold text-sm text-bleuprofond line-clamp-2 leading-snug">${book.titre}</h4>
-                    <p class="text-[11px] text-bleuprofond/60 truncate mt-0.5">${book.auteur}</p>
+                    <img src="${getCoverUrl(book)}" ${getFallbackCoverAttr(book)} class="book-cover w-full mb-2.5" alt="${escapeHtml(book.titre)}" />
+                    <h4 class="font-playfair font-bold text-sm text-bleuprofond line-clamp-2 leading-snug">${escapeHtml(book.titre)}</h4>
+                    <p class="text-[11px] text-bleuprofond/60 truncate mt-0.5">${escapeHtml(book.auteur)}</p>
                     <div class="mt-auto pt-1.5 flex items-center justify-between">
                       ${renderStars(book.note, 'text-xs')}
                       <span class="text-[10px] text-bleuprofond/50">${book.date_fin ? book.date_fin.slice(5, 10).split('-').reverse().join('/') : ''}</span>
@@ -1156,6 +1232,19 @@
               </button>
               ${rouletteHtml}
             </div>
+
+            <div class="soft-card p-5">
+              <div class="flex items-center justify-between gap-2 mb-3">
+                <h3 class="font-playfair font-bold text-lg text-bleuprofond">10 idées de ma PAL</h3>
+                <button type="button" onclick="shufflePalList()" class="px-2.5 py-1.5 rounded-lg bg-poudre/50 hover:bg-poudre text-vieuxrose text-[11px] font-semibold transition flex items-center gap-1" title="Afficher 10 autres livres">
+                  <i data-lucide="refresh-cw" class="w-3 h-3"></i>
+                  Mélanger
+                </button>
+              </div>
+              <div class="space-y-2">
+                ${randomPalHtml}
+              </div>
+            </div>
           </div>
         </div>
       `;
@@ -1167,8 +1256,7 @@
         showToast("Votre Pile à lire est vide !", "info");
         return;
       }
-      const rand = pal[Math.floor(Math.random() * pal.length)];
-      state.rouletteBook = rand;
+      state.rouletteBook = pal[Math.floor(Math.random() * pal.length)];
       renderPage();
     }
 
@@ -1233,7 +1321,7 @@
       const q = state.library.search.toLowerCase().trim();
       let list = state.books.filter(b => {
         if (q) {
-          const hay = `${b.titre} ${b.auteur} ${b.saga || ''} ${b.maison_edition || ''}`.toLowerCase();
+          const hay = `${b.titre} ${b.auteur} ${b.saga || ''} ${b.maison_edition || ''} ${b.ean || ''}`.toLowerCase();
           if (!hay.includes(q)) return false;
         }
         const tab = state.library.statusTab;
@@ -1293,7 +1381,7 @@
           <div class="flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-center w-full min-w-0">
             <div class="relative flex-1 min-w-0">
               <i data-lucide="search" class="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-bleuprofond/45"></i>
-              <input id="lib-search-input" type="text" value="${state.library.search}" oninput="state.library.search=this.value; updateLibraryResults();" placeholder="Rechercher un titre, auteur, saga, éditeur..." class="w-full pl-10 pr-4 py-2.5 rounded-xl border border-bleugris/40 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-vieuxrose/40" />
+              <input id="lib-search-input" type="text" value="${escapeHtml(state.library.search)}" oninput="state.library.search=this.value; updateLibraryResults();" placeholder="Rechercher un titre, auteur, saga, éditeur, ISBN..." class="w-full pl-10 pr-4 py-2.5 rounded-xl border border-bleugris/40 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-vieuxrose/40" />
             </div>
             <div class="flex items-center justify-center gap-1 bg-vanille p-1 rounded-xl border border-bleugris/30 shrink-0 self-start sm:self-auto">
               <button onclick="state.library.viewMode='galerie'; renderPage();" class="p-2 rounded-lg ${state.library.viewMode==='galerie' ? 'bg-vieuxrose text-vanille' : 'text-bleuprofond/70 hover:bg-poudre/30'}" title="Vue Galerie"><i data-lucide="layout-grid" class="w-4 h-4"></i></button>
@@ -1311,11 +1399,11 @@
           <div class="lib-grid-filtres pt-1 w-full">
             <select onchange="state.library.genre=this.value; updateLibraryResults();" class="w-full min-w-0 px-3 py-2 rounded-xl border border-bleugris/35 bg-white text-xs">
               <option value="">Tous genres</option>
-              ${genres.map(g => `<option value="${g}" ${state.library.genre===g?'selected':''}>${g}</option>`).join('')}
+              ${genres.map(g => `<option value="${escapeHtml(g)}" ${state.library.genre===g?'selected':''}>${escapeHtml(g)}</option>`).join('')}
             </select>
             <select onchange="state.library.auteur=this.value; updateLibraryResults();" class="w-full min-w-0 px-3 py-2 rounded-xl border border-bleugris/35 bg-white text-xs">
               <option value="">Tous auteurs</option>
-              ${authors.map(a => `<option value="${a}" ${state.library.auteur===a?'selected':''}>${a}</option>`).join('')}
+              ${authors.map(a => `<option value="${escapeHtml(a)}" ${state.library.auteur===a?'selected':''}>${escapeHtml(a)}</option>`).join('')}
             </select>
             <select onchange="state.library.note=this.value; updateLibraryResults();" class="w-full min-w-0 px-3 py-2 rounded-xl border border-bleugris/35 bg-white text-xs">
               <option value="">Toutes notes</option>
@@ -1365,9 +1453,9 @@
         resultsEl.innerHTML = `<div class="lib-grid-galerie w-full">
           ${filtered.map(b => `
             <div onclick="openBookModal('${b.id}')" class="soft-card soft-card-hover p-2.5 cursor-pointer flex flex-col min-w-0">
-              <img src="${getCoverUrl(b)}" ${getFallbackCoverAttr(b)} class="book-cover w-full mb-2" alt="${b.titre}" />
-              <h4 class="font-playfair font-bold text-xs sm:text-sm text-bleuprofond line-clamp-2 leading-snug break-words">${b.titre}</h4>
-              <p class="text-[11px] text-bleuprofond/60 truncate mt-0.5">${b.auteur}</p>
+              <img src="${getCoverUrl(b)}" ${getFallbackCoverAttr(b)} class="book-cover w-full mb-2" alt="${escapeHtml(b.titre)}" />
+              <h4 class="font-playfair font-bold text-xs sm:text-sm text-bleuprofond line-clamp-2 leading-snug break-words">${escapeHtml(b.titre)}</h4>
+              <p class="text-[11px] text-bleuprofond/60 truncate mt-0.5">${escapeHtml(b.auteur)}</p>
               <div class="mt-auto pt-2 flex items-center justify-between gap-1 flex-wrap">
                 <span class="px-2 py-0.5 rounded-full text-[9px] font-semibold ${getStatusBadgeClass(b.statut)}">${getStatusLabel(b.statut)}</span>
                 ${b.note ? `<span class="text-[10px] font-semibold text-vieuxrose">${b.note}★</span>` : ''}
@@ -1379,18 +1467,18 @@
         resultsEl.innerHTML = `<div class="lib-grid-cartes w-full">
           ${filtered.map(b => `
             <div onclick="openBookModal('${b.id}')" class="soft-card soft-card-hover p-3.5 cursor-pointer flex gap-3 sm:gap-4 min-w-0">
-              <img src="${getCoverUrl(b)}" ${getFallbackCoverAttr(b)} class="book-cover w-20 sm:w-24 shrink-0 self-start" alt="${b.titre}" />
+              <img src="${getCoverUrl(b)}" ${getFallbackCoverAttr(b)} class="book-cover w-20 sm:w-24 shrink-0 self-start" alt="${escapeHtml(b.titre)}" />
               <div class="flex-1 min-w-0">
                 <div class="flex items-start justify-between gap-2 flex-wrap">
                   <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold ${getStatusBadgeClass(b.statut)}">${getStatusLabel(b.statut)}</span>
                   ${renderStars(b.note, 'text-xs')}
                 </div>
-                <h4 class="font-playfair font-bold text-base text-bleuprofond mt-1 line-clamp-2 leading-snug break-words">${b.titre}</h4>
-                <p class="font-cormorant italic text-sm text-bleuprofond/70 truncate">${b.auteur} ${b.saga ? `· ${b.saga}` : ''}</p>
-                <p class="text-xs text-bleuprofond/75 line-clamp-2 mt-1.5">${b.resume || 'Aucun résumé renseigné.'}</p>
+                <h4 class="font-playfair font-bold text-base text-bleuprofond mt-1 line-clamp-2 leading-snug break-words">${escapeHtml(b.titre)}</h4>
+                <p class="font-cormorant italic text-sm text-bleuprofond/70 truncate">${escapeHtml(b.auteur)} ${b.saga ? `· ${escapeHtml(b.saga)}` : ''}</p>
+                <p class="text-xs text-bleuprofond/75 line-clamp-2 mt-1.5">${escapeHtml(b.resume || 'Aucun résumé renseigné.')}</p>
                 <div class="mt-2 flex flex-wrap gap-x-2 gap-y-0.5 text-[10px] text-bleuprofond/60">
                   <span>${b.pages_totales} pages</span>
-                  ${b.genre ? `<span>· ${b.genre}</span>` : ''}
+                  ${b.genre ? `<span>· ${escapeHtml(b.genre)}</span>` : ''}
                   ${b.date_fin ? `<span>· Lu le ${formatDateFR(b.date_fin)}</span>` : ''}
                 </div>
               </div>
@@ -1414,8 +1502,8 @@
               <tbody class="divide-y divide-bleugris/20">
                 ${filtered.map(b => `
                   <tr onclick="openBookModal('${b.id}')" class="hover:bg-poudre/20 cursor-pointer transition">
-                    <td class="px-4 py-3 font-semibold text-bleuprofond max-w-[200px] truncate">${b.titre}</td>
-                    <td class="px-4 py-3 text-bleuprofond/75 whitespace-nowrap">${b.auteur}</td>
+                    <td class="px-4 py-3 font-semibold text-bleuprofond max-w-[200px] truncate">${escapeHtml(b.titre)}</td>
+                    <td class="px-4 py-3 text-bleuprofond/75 whitespace-nowrap">${escapeHtml(b.auteur)}</td>
                     <td class="px-4 py-3 whitespace-nowrap"><span class="px-2 py-0.5 rounded-full text-[10px] font-semibold ${getStatusBadgeClass(b.statut)}">${getStatusLabel(b.statut)}</span></td>
                     <td class="px-4 py-3 whitespace-nowrap">${b.pages_totales}</td>
                     <td class="px-4 py-3 whitespace-nowrap">${renderStars(b.note, 'text-xs')}</td>
@@ -1464,8 +1552,8 @@
             <div onclick="openDayModal('${dateStr}')" class="h-20 sm:h-24 p-1.5 rounded-xl border ${hasItems ? 'border-vieuxrose/40 bg-white cursor-pointer hover:shadow-sm' : 'border-bleugris/20 bg-creamCard/70'} flex flex-col overflow-hidden transition">
               <span class="text-[11px] font-semibold text-bleuprofond/70">${d}</span>
               <div class="flex flex-wrap gap-1 mt-1 overflow-hidden">
-                ${readOnDay.slice(0, 2).map(b => `<span class="px-1.5 py-0.5 rounded text-[9px] font-semibold bg-sauge/30 text-bleuprofond truncate max-w-full" title="${b.titre}">📖 ${b.titre.slice(0, 8)}</span>`).join('')}
-                ${boughtOnDay.slice(0, 2).map(b => `<span class="px-1.5 py-0.5 rounded text-[9px] font-semibold bg-bleugris/35 text-bleuprofond truncate max-w-full" title="${b.titre}">🛍 ${b.titre.slice(0, 8)}</span>`).join('')}
+                ${readOnDay.slice(0, 2).map(b => `<span class="px-1.5 py-0.5 rounded text-[9px] font-semibold bg-sauge/30 text-bleuprofond truncate max-w-full" title="${escapeHtml(b.titre)}">📖 ${escapeHtml(b.titre.slice(0, 8))}</span>`).join('')}
+                ${boughtOnDay.slice(0, 2).map(b => `<span class="px-1.5 py-0.5 rounded text-[9px] font-semibold bg-bleugris/35 text-bleuprofond truncate max-w-full" title="${escapeHtml(b.titre)}">🛍 ${escapeHtml(b.titre.slice(0, 8))}</span>`).join('')}
               </div>
             </div>
           `);
@@ -1604,14 +1692,14 @@
         html += `<p class="text-xs font-semibold uppercase tracking-wider text-saugeDark">Lectures</p>` +
           read.map(b => `<div onclick="closeDayModal(); openBookModal('${b.id}')" class="p-3 rounded-xl bg-vanille flex items-center gap-3 cursor-pointer hover:bg-poudre/30">
             <img src="${getCoverUrl(b)}" ${getFallbackCoverAttr(b)} class="book-cover w-10" />
-            <div><p class="font-semibold text-sm">${b.titre}</p><p class="text-xs text-bleuprofond/65">${b.date_debut===dateStr?'Début':''}${b.date_fin===dateStr?' Fin':''}</p></div>
+            <div><p class="font-semibold text-sm">${escapeHtml(b.titre)}</p><p class="text-xs text-bleuprofond/65">${b.date_debut===dateStr?'Début':''}${b.date_fin===dateStr?' Fin':''}</p></div>
           </div>`).join('');
       }
       if (bought.length) {
         html += `<p class="text-xs font-semibold uppercase tracking-wider text-bleuprofond/70 mt-3">Achats</p>` +
           bought.map(b => `<div onclick="closeDayModal(); openBookModal('${b.id}')" class="p-3 rounded-xl bg-vanille flex items-center gap-3 cursor-pointer hover:bg-poudre/30">
             <img src="${getCoverUrl(b)}" ${getFallbackCoverAttr(b)} class="book-cover w-10" />
-            <div><p class="font-semibold text-sm">${b.titre}</p><p class="text-xs text-bleuprofond/65">${b.prix_achat ? b.prix_achat + ' €' : 'Acheté'}</p></div>
+            <div><p class="font-semibold text-sm">${escapeHtml(b.titre)}</p><p class="text-xs text-bleuprofond/65">${b.prix_achat ? b.prix_achat + ' €' : 'Acheté'}</p></div>
           </div>`).join('');
       }
       body.innerHTML = html;
@@ -1647,7 +1735,6 @@
         ? (ratedYear.reduce((s, b) => s + Number(b.note), 0) / ratedYear.length).toFixed(1)
         : '—';
 
-      // Bibliothèque possédée (hors wishlist et hors vendus)
       const owned = state.books.filter(isOwned);
       const ownedRead = owned.filter(b => (b.statut || '').toLowerCase().trim() === 'terminé');
       const completionPct = owned.length ? Math.round((ownedRead.length / owned.length) * 100) : 0;
@@ -1715,7 +1802,7 @@
       const projectedYearEnd = Math.round((readYear.length / Math.max(1, monthsElapsed)) * 12);
       const willReachGoal = projectedYearEnd >= goal;
 
-      // 2. Finances & évolution de la PAL (hors vendus)
+      // 2. Finances & évolution PAL (hors vendus)
       const libraryValue = owned.reduce((s, b) => s + (Number(b.prix_achat) || 0), 0);
       const costPerHour = totalHoursAll > 0 ? (libraryValue / totalHoursAll) : 0;
 
@@ -1764,7 +1851,7 @@
         return { year: y, count: list.length, pages, avgNote };
       });
 
-      // 5. Colonnes visuelles par notes (5★ à 1★)
+      // 5. Podium visuel par notes (5★ à 1★)
       const podiumHtml = [5, 4, 3, 2, 1].map(star => {
         const list = readAll
           .filter(b => Number(b.note) === star)
@@ -1781,8 +1868,8 @@
                 <button type="button" onclick="openBookModal('${b.id}')" class="w-full flex items-center gap-2 p-1.5 rounded-xl bg-white hover:bg-poudre/25 border border-bleugris/15 text-left transition">
                   <img src="${getCoverUrl(b)}" ${getFallbackCoverAttr(b)} alt="" class="w-8 h-12 object-cover rounded shrink-0 bg-poudre/20" />
                   <div class="min-w-0 flex-1">
-                    <p class="text-[11px] font-semibold text-bleuprofond truncate">${b.titre}</p>
-                    <p class="text-[10px] text-bleuprofond/60 truncate">${b.auteur}</p>
+                    <p class="text-[11px] font-semibold text-bleuprofond truncate">${escapeHtml(b.titre)}</p>
+                    <p class="text-[10px] text-bleuprofond/60 truncate">${escapeHtml(b.auteur)}</p>
                   </div>
                 </button>
               `).join('') : `<p class="text-[11px] italic text-bleuprofond/45 text-center py-4">Aucun livre</p>`}
@@ -1797,7 +1884,6 @@
           <p class="font-cormorant italic text-lg text-bleuprofond/70">Votre parcours de lecture en chiffres (vitesse réf. : ${speed} pages/h)</p>
         </div>
 
-        <!-- KPI globaux -->
         <div class="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
           <div class="soft-card p-5">
             <p class="text-xs uppercase tracking-wider text-bleuprofond/60">Lectures All Time</p>
@@ -1821,7 +1907,6 @@
           </div>
         </div>
 
-        <!-- Barre de progression globale des pages -->
         <div class="soft-card p-5 mb-6">
           <div class="flex flex-wrap justify-between items-center gap-2 mb-2">
             <span class="font-semibold text-sm">Pages lues / Total possédé : ${totalPagesRead.toLocaleString('fr-FR')} / ${totalPagesOwned.toLocaleString('fr-FR')} (${pagesPct}%)</span>
@@ -1832,7 +1917,6 @@
           </div>
         </div>
 
-        <!-- SECTION 1 : RYTHME, RECORDS & PROJECTION -->
         <h3 class="font-playfair font-bold text-xl text-vieuxrose mb-3">1. Rythme, Records & Projection ${currentYear}</h3>
         <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
           <div class="soft-card p-5 space-y-2">
@@ -1846,11 +1930,11 @@
             <p class="text-xs font-semibold uppercase tracking-wider text-bleuprofond/60">Records (Pages)</p>
             <div class="text-xs">
               <span class="text-bleuprofond/60">Plus long :</span>
-              ${longestBook ? `<button type="button" onclick="openBookModal('${longestBook.id}')" class="font-semibold text-bleuprofond hover:text-vieuxrose underline">${longestBook.titre}</button> (${longestBook.pages_totales} p.)` : '—'}
+              ${longestBook ? `<button type="button" onclick="openBookModal('${longestBook.id}')" class="font-semibold text-bleuprofond hover:text-vieuxrose underline">${escapeHtml(longestBook.titre)}</button> (${longestBook.pages_totales} p.)` : '—'}
             </div>
             <div class="text-xs">
               <span class="text-bleuprofond/60">Plus court :</span>
-              ${shortestBook ? `<button type="button" onclick="openBookModal('${shortestBook.id}')" class="font-semibold text-bleuprofond hover:text-vieuxrose underline">${shortestBook.titre}</button> (${shortestBook.pages_totales} p.)` : '—'}
+              ${shortestBook ? `<button type="button" onclick="openBookModal('${shortestBook.id}')" class="font-semibold text-bleuprofond hover:text-vieuxrose underline">${escapeHtml(shortestBook.titre)}</button> (${shortestBook.pages_totales} p.)` : '—'}
             </div>
             <div class="text-xs pt-1 border-t border-bleugris/20">
               <span class="text-bleuprofond/60">Meilleur mois (${currentYear}) :</span>
@@ -1861,16 +1945,15 @@
             <p class="text-xs font-semibold uppercase tracking-wider text-bleuprofond/60">Records (Durée)</p>
             <div class="text-xs">
               <span class="text-bleuprofond/60">Plus rapide :</span>
-              ${fastestRead ? `<button type="button" onclick="openBookModal('${fastestRead.book.id}')" class="font-semibold text-bleuprofond hover:text-vieuxrose underline">${fastestRead.book.titre}</button> (${fastestRead.days} j)` : '—'}
+              ${fastestRead ? `<button type="button" onclick="openBookModal('${fastestRead.book.id}')" class="font-semibold text-bleuprofond hover:text-vieuxrose underline">${escapeHtml(fastestRead.book.titre)}</button> (${fastestRead.days} j)` : '—'}
             </div>
             <div class="text-xs">
               <span class="text-bleuprofond/60">Plus longue :</span>
-              ${slowestRead ? `<button type="button" onclick="openBookModal('${slowestRead.book.id}')" class="font-semibold text-bleuprofond hover:text-vieuxrose underline">${slowestRead.book.titre}</button> (${slowestRead.days} j)` : '—'}
+              ${slowestRead ? `<button type="button" onclick="openBookModal('${slowestRead.book.id}')" class="font-semibold text-bleuprofond hover:text-vieuxrose underline">${escapeHtml(slowestRead.book.titre)}</button> (${slowestRead.days} j)` : '—'}
             </div>
           </div>
         </div>
 
-        <!-- SECTION 2 : FINANCES & BIBLIOTHÈQUE -->
         <h3 class="font-playfair font-bold text-xl text-vieuxrose mb-3">2. Finances & Bibliothèque (hors vendus)</h3>
         <div class="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
           <div class="soft-card p-5">
@@ -1895,7 +1978,6 @@
           </div>
         </div>
 
-        <!-- SECTION 3 : GRAPHIQUES & ADN DE LECTRICE -->
         <h3 class="font-playfair font-bold text-xl text-vieuxrose mb-3">3. Mon ADN de lectrice & Graphiques</h3>
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
           <div class="soft-card p-5">
@@ -1926,7 +2008,7 @@
             <div class="space-y-2.5 mt-2">
               ${topEditors.length > 0 ? topEditors.map(([ed, cnt]) => `
                 <div class="flex items-center justify-between p-2.5 rounded-xl bg-vanille">
-                  <span class="font-medium text-sm truncate">${ed}</span>
+                  <span class="font-medium text-sm truncate">${escapeHtml(ed)}</span>
                   <div class="flex items-center gap-1.5 shrink-0">
                     <span class="px-2 py-0.5 rounded-full bg-bleugris/30 text-bleuprofond text-xs font-semibold">${cnt} possédé${cnt>1?'s':''}</span>
                     <span class="px-2 py-0.5 rounded-full bg-sauge/30 text-saugeDark text-xs font-semibold">${edReadMap[ed] || 0} lu${(edReadMap[ed]||0)>1?'s':''}</span>
@@ -1937,7 +2019,6 @@
           </div>
         </div>
 
-        <!-- SECTION 4 : COMPARATIF MULTI-ANNÉES -->
         <h3 class="font-playfair font-bold text-xl text-vieuxrose mb-3">4. Comparatif multi-années (2024 – 2026)</h3>
         <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
           <div class="soft-card p-5 overflow-x-auto">
@@ -1968,7 +2049,6 @@
           </div>
         </div>
 
-        <!-- SECTION 5 : PODIUM VISUEL PAR NOTES -->
         <h3 class="font-playfair font-bold text-xl text-vieuxrose mb-3">5. Podium visuel par notes (5★ à 1★)</h3>
         <div class="soft-card p-4 sm:p-5">
           <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
@@ -1977,7 +2057,6 @@
         </div>
       `;
 
-      // Chart 1 : Lectures par mois
       charts.monthly = new Chart(document.getElementById('chart-monthly'), {
         type: 'bar',
         data: {
@@ -1987,7 +2066,6 @@
         options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } } } }
       });
 
-      // Chart 2 : Répartition par statuts
       const sLabels = Object.keys(statusCounts);
       charts.statuses = new Chart(document.getElementById('chart-statuses'), {
         type: 'doughnut',
@@ -2003,7 +2081,6 @@
         options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'right' } } }
       });
 
-      // Chart 3 : Genres favoris
       const gMap = {};
       readAll.forEach(b => (b.genre || 'Autre').split(',').map(g => g.trim()).filter(Boolean).forEach(g => gMap[g] = (gMap[g] || 0) + 1));
       const gKeys = Object.keys(gMap);
@@ -2016,7 +2093,6 @@
         options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'right' } } }
       });
 
-      // Chart 4 : Notes
       const ratings = [0, 0, 0, 0, 0];
       readAll.forEach(b => { if (b.note >= 1 && b.note <= 5) ratings[5 - b.note]++; });
       charts.ratings = new Chart(document.getElementById('chart-ratings'), {
@@ -2028,7 +2104,6 @@
         options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } } } }
       });
 
-      // Chart 5 : Comparatif multi-années
       charts.compareYears = new Chart(document.getElementById('chart-compare-years'), {
         type: 'bar',
         data: {
@@ -2043,13 +2118,12 @@
         options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } } } }
       });
 
-      // Liste Top auteurs
       const aMap = {};
       readAll.forEach(b => { aMap[b.auteur] = (aMap[b.auteur] || 0) + 1; });
       const topA = Object.entries(aMap).sort((a, b) => b[1] - a[1]).slice(0, 6);
       document.getElementById('top-authors-list').innerHTML = topA.map(([name, cnt]) => `
         <div class="flex items-center justify-between p-2.5 rounded-xl bg-vanille">
-          <span class="font-medium text-sm">${name}</span>
+          <span class="font-medium text-sm">${escapeHtml(name)}</span>
           <span class="px-2.5 py-0.5 rounded-full bg-poudre/60 text-vieuxrose text-xs font-semibold">${cnt} livre${cnt>1?'s':''}</span>
         </div>
       `).join('');
@@ -2070,7 +2144,7 @@
             <h3 class="font-playfair font-bold text-xl text-vieuxrose">Profil de lecture</h3>
             <div>
               <label class="block text-xs font-semibold text-bleuprofond/80 mb-1">Prénom affiché après "Bonjour"</label>
-              <input type="text" id="set-prenom" value="${state.settings.prenom}" class="w-full px-3.5 py-2.5 rounded-xl border border-bleugris/40 bg-white text-sm" />
+              <input type="text" id="set-prenom" value="${escapeHtml(state.settings.prenom)}" class="w-full px-3.5 py-2.5 rounded-xl border border-bleugris/40 bg-white text-sm" />
             </div>
             <div class="grid grid-cols-2 gap-3">
               <div>
@@ -2095,7 +2169,7 @@
             <p class="text-xs text-bleuprofond/70">La synchronisation est <strong>automatique</strong> et protégée par ton code PIN. Tu peux aussi forcer une synchro manuelle ci-dessous.</p>
             <div>
               <label class="block text-xs font-semibold text-bleuprofond/80 mb-1">URL Apps Script Web App</label>
-              <input type="url" id="set-sheet-url" value="${state.settings.sheetUrl || ''}" placeholder="https://script.google.com/macros/s/.../exec" class="w-full px-3.5 py-2.5 rounded-xl border border-bleugris/40 bg-white text-sm" />
+              <input type="url" id="set-sheet-url" value="${escapeHtml(state.settings.sheetUrl || '')}" placeholder="https://script.google.com/macros/s/.../exec" class="w-full px-3.5 py-2.5 rounded-xl border border-bleugris/40 bg-white text-sm" />
             </div>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <button onclick="pullFromGoogleSheets()" class="w-full py-2.5 rounded-xl bg-bleuprofond hover:opacity-90 text-vanille text-xs font-semibold transition flex items-center justify-center gap-2">
@@ -2137,25 +2211,17 @@
       const pin = getSavedPin();
       state.settings.sheetUrl = url;
       saveState();
-      if (!url) {
-        showToast("Veuillez saisir l'URL de votre Web App Google Apps Script.", "info");
-        return;
-      }
-      if (!pin) {
-        lockApp('Merci de saisir ton code PIN.');
-        return;
-      }
+      if (!url) { showToast("Veuillez saisir l'URL de votre Web App Google Apps Script.", "info"); return; }
+      if (!pin) { lockApp('Merci de saisir ton code PIN.'); return; }
       showToast("Chargement depuis Google Sheets...", "info");
       try {
         const sep = url.includes('?') ? '&' : '?';
         const res = await fetch(`${url}${sep}pin=${encodeURIComponent(pin)}&action=get&t=${Date.now()}`);
         const data = await res.json();
-        if (data.status === 'unauthorized') {
-          lockApp('Code PIN incorrect.');
-          return;
-        }
+        if (data.status === 'unauthorized') { lockApp('Code PIN incorrect.'); return; }
         if (data.status === 'ok' && Array.isArray(data.books)) {
           state.books = data.books;
+          state.randomPalList = [];
           state.settings.lastSync = new Date().toISOString();
           saveState();
           showToast(`${data.books.length} livre(s) chargé(s) depuis Google Sheets !`);
@@ -2173,14 +2239,8 @@
       const pin = getSavedPin();
       state.settings.sheetUrl = url;
       saveState();
-      if (!url) {
-        showToast("Veuillez saisir l'URL de votre Web App Google Apps Script.", "info");
-        return;
-      }
-      if (!pin) {
-        lockApp('Merci de saisir ton code PIN.');
-        return;
-      }
+      if (!url) { showToast("Veuillez saisir l'URL de votre Web App Google Apps Script.", "info"); return; }
+      if (!pin) { lockApp('Merci de saisir ton code PIN.'); return; }
       showToast("Envoi vers Google Sheets...", "info");
       try {
         const res = await fetch(url, {
@@ -2189,10 +2249,7 @@
           body: JSON.stringify({ action: 'sync', pin: pin, books: state.books })
         });
         const data = await res.json();
-        if (data.status === 'unauthorized') {
-          lockApp('Code PIN incorrect.');
-          return;
-        }
+        if (data.status === 'unauthorized') { lockApp('Code PIN incorrect.'); return; }
         if (data.status === 'ok') {
           state.settings.lastSync = new Date().toISOString();
           saveState();
@@ -2215,7 +2272,7 @@
     }
 
     function exportCSV() {
-      const headers = ['id','titre','saga','tome','auteur','maison_edition','genre','statut','note','pages_totales','pages_lues','date_debut','date_fin','date_achat','prix_achat'];
+      const headers = ['id','titre','saga','auteur','maison_edition','genre','statut','note','pages_totales','pages_lues','date_debut','date_fin','date_achat','prix_achat','ean'];
       const rows = state.books.map(b => headers.map(h => `"${String(b[h] ?? '').replace(/"/g, '""')}"`).join(','));
       const blob = new Blob([[headers.join(','), ...rows].join('\n')], { type: 'text/csv;charset=utf-8;' });
       const a = document.createElement('a');
@@ -2234,6 +2291,7 @@
           const data = JSON.parse(ev.target.result);
           if (Array.isArray(data)) {
             state.books = data;
+            state.randomPalList = [];
             saveState();
             autoPushToSheet();
             showToast(`${data.length} livres importés !`);
@@ -2248,13 +2306,313 @@
 
     function resetDemoData() {
       state.books = JSON.parse(JSON.stringify(DEFAULT_BOOKS));
+      state.randomPalList = [];
       saveState();
       showToast("Données de démonstration réinitialisées.");
       renderPage();
     }
 
     /* =========================================================================
-    11. MODALE LIVRE (LECTURE SEULE + BOUTON CRAYON / AJOUT / ÉDITION)
+    11. RECHERCHE MULTI-BASES (Google Books + Open Library + BnF) & SCANNER
+    ========================================================================= */
+    async function fetchFromGoogleBooks(raw, cleanIsbn, isIsbn) {
+      if (!GOOGLE_BOOKS_API_KEY) return [];
+      const q = isIsbn ? `isbn:${cleanIsbn}` : encodeURIComponent(raw);
+      const url = `https://www.googleapis.com/books/v1/volumes?q=${q}&maxResults=8&key=${GOOGLE_BOOKS_API_KEY}`;
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      if (!data.items) return [];
+      return data.items.map(item => {
+        const v = item.volumeInfo || {};
+        const ids = v.industryIdentifiers || [];
+        const isbn13 = ids.find(i => i.type === 'ISBN_13')?.identifier || ids[0]?.identifier || (isIsbn ? cleanIsbn : '');
+        const img = v.imageLinks?.thumbnail || v.imageLinks?.smallThumbnail || '';
+        return {
+          source: 'Google Books',
+          titre: v.title || '',
+          auteur: (v.authors || []).join(', '),
+          edition: v.publisher || '',
+          pages: v.pageCount || 0,
+          genre: (v.categories || []).join(', '),
+          resume: v.description || '',
+          cover: img ? img.replace('http://', 'https://').replace('&edge=curl', '') : '',
+          ean: isbn13
+        };
+      });
+    }
+
+    async function fetchFromOpenLibrary(raw, cleanIsbn, isIsbn) {
+      if (isIsbn) {
+        const res = await fetch(`https://openlibrary.org/api/books?bibkeys=ISBN:${cleanIsbn}&format=json&jscmd=data`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        const b = data[`ISBN:${cleanIsbn}`];
+        if (!b) return [];
+        return [{
+          source: 'Open Library',
+          titre: b.title || '',
+          auteur: (b.authors || []).map(a => a.name).join(', '),
+          edition: (b.publishers || []).map(p => p.name).join(', '),
+          pages: b.number_of_pages || 0,
+          genre: (b.subjects || []).slice(0, 2).map(s => s.name).join(', '),
+          resume: '',
+          cover: b.cover?.large || b.cover?.medium || `https://covers.openlibrary.org/b/isbn/${cleanIsbn}-L.jpg?default=false`,
+          ean: cleanIsbn
+        }];
+      }
+      const res = await fetch(`https://openlibrary.org/search.json?q=${encodeURIComponent(raw)}&limit=8&fields=title,author_name,publisher,number_of_pages_median,isbn,cover_i,subject`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      if (!data.docs) return [];
+      return data.docs.map(d => {
+        const firstIsbn = d.isbn ? (d.isbn.find(x => /^97[89]\d{10}$/.test(x)) || d.isbn[0]) : '';
+        return {
+          source: 'Open Library',
+          titre: d.title || '',
+          auteur: (d.author_name || []).join(', '),
+          edition: d.publisher ? d.publisher[0] : '',
+          pages: d.number_of_pages_median || 0,
+          genre: (d.subject || []).slice(0, 2).join(', '),
+          resume: '',
+          cover: d.cover_i
+            ? `https://covers.openlibrary.org/b/id/${d.cover_i}-L.jpg`
+            : (firstIsbn ? `https://covers.openlibrary.org/b/isbn/${firstIsbn}-L.jpg?default=false` : ''),
+          ean: firstIsbn
+        };
+      });
+    }
+
+    async function fetchFromBnF(raw, cleanIsbn, isIsbn) {
+      const cql = isIsbn
+        ? `bib.isbn all "${cleanIsbn}"`
+        : `bib.title all "${raw.replace(/"/g, '')}" and bib.doctype all "a"`;
+      const url = `https://catalogue.bnf.fr/api/SRU?version=1.2&operation=searchRetrieve&query=${encodeURIComponent(cql)}&recordSchema=dublincore&maximumRecords=6`;
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const xmlText = await res.text();
+      const parser = new DOMParser();
+      const xml = parser.parseFromString(xmlText, 'text/xml');
+      const records = Array.from(xml.getElementsByTagNameNS('*', 'record'));
+      const results = [];
+
+      for (const rec of records) {
+        const getTexts = (tag) => Array.from(rec.getElementsByTagNameNS('*', tag))
+          .map(n => (n.textContent || '').trim())
+          .filter(Boolean);
+
+        const titres = getTexts('title');
+        if (!titres.length) continue;
+
+        const creators = getTexts('creator')
+          .map(c => c.replace(/\.\s*(Auteur|Autrice|Traducteur|Traductrice|Illustrateur|Illustratrice|Préfacier|Éditeur).*$/i, '').trim())
+          .map(c => c.replace(/\(\d{4}-.*?\)/g, '').trim())
+          .filter(Boolean);
+
+        const publishers = getTexts('publisher');
+        const formats = getTexts('format').join(' ');
+        const pageMatch = formats.match(/(\d+)\s*p\./i);
+        const pages = pageMatch ? Number(pageMatch[1]) : 0;
+
+        const identifiers = getTexts('identifier');
+        const isbnFound = identifiers
+          .filter(id => !id.toLowerCase().includes('ark:'))
+          .map(id => id.replace(/[^0-9Xx]/g, ''))
+          .find(id => /^97[89]\d{10}$/.test(id)) || (isIsbn ? cleanIsbn : '');
+
+        results.push({
+          source: 'BnF',
+          titre: titres[0].replace(/\s*\/\s*.*$/, '').trim(),
+          auteur: creators.join(', '),
+          edition: publishers[0] || '',
+          pages,
+          genre: '',
+          resume: '',
+          cover: isbnFound ? `https://covers.openlibrary.org/b/isbn/${isbnFound}-L.jpg?default=false` : '',
+          ean: isbnFound
+        });
+      }
+      return results;
+    }
+
+    function enrichFromAllResults(primary, allResults) {
+      const merged = { ...primary };
+      const targetTitle = normalizeText(primary.titre);
+      const targetIsbn = String(primary.ean || '').replace(/[^0-9Xx]/g, '');
+
+      const matches = allResults.filter(item => {
+        if (item === primary) return false;
+        const itemIsbn = String(item.ean || '').replace(/[^0-9Xx]/g, '');
+        if (targetIsbn && itemIsbn && targetIsbn === itemIsbn) return true;
+        const itemTitle = normalizeText(item.titre);
+        return targetTitle && itemTitle && (itemTitle === targetTitle || itemTitle.includes(targetTitle) || targetTitle.includes(itemTitle));
+      });
+
+      const usedSources = new Set([primary.source]);
+      for (const m of matches) {
+        let contributed = false;
+        if (!merged.cover && m.cover) { merged.cover = m.cover; contributed = true; }
+        if ((!merged.pages || merged.pages <= 0) && m.pages > 0) { merged.pages = m.pages; contributed = true; }
+        if (!merged.genre && m.genre) { merged.genre = m.genre; contributed = true; }
+        if (!merged.resume && m.resume) { merged.resume = m.resume; contributed = true; }
+        if (!merged.edition && m.edition) { merged.edition = m.edition; contributed = true; }
+        if (!merged.ean && m.ean) { merged.ean = m.ean; contributed = true; }
+        if (contributed) usedSources.add(m.source);
+      }
+
+      merged._sources = Array.from(usedSources);
+      return merged;
+    }
+
+    async function searchBookByISBNOrTitle() {
+      const raw = document.getElementById('isbn-search-input').value.trim();
+      const resultsDiv = document.getElementById('isbn-search-results');
+      if (!raw) return;
+
+      resultsDiv.innerHTML = '<p class="text-xs text-bleuprofond/60">Recherche sur Google Books, Open Library et BnF...</p>';
+      const cleanIsbn = raw.replace(/[^0-9Xx]/g, '');
+      const isIsbn = cleanIsbn.length === 10 || cleanIsbn.length === 13;
+
+      const settled = await Promise.allSettled([
+        fetchFromGoogleBooks(raw, cleanIsbn, isIsbn),
+        fetchFromOpenLibrary(raw, cleanIsbn, isIsbn),
+        fetchFromBnF(raw, cleanIsbn, isIsbn)
+      ]);
+
+      const names = ['Google Books', 'Open Library', 'BnF'];
+      const statusNotes = settled.map((s, idx) => {
+        if (s.status === 'fulfilled') return `${names[idx]} : ${s.value.length}`;
+        return `${names[idx]} : erreur`;
+      });
+
+      const found = [];
+      settled.forEach(s => {
+        if (s.status === 'fulfilled' && Array.isArray(s.value)) found.push(...s.value);
+      });
+
+      const statusBar = `<p class="text-[10px] text-bleuprofond/55 px-1">${statusNotes.join(' · ')}</p>`;
+
+      if (found.length === 0) {
+        resultsDiv.innerHTML = statusBar + '<p class="text-xs text-bleuprofond/60">Aucun livre trouvé. Tu peux remplir la fiche manuellement.</p>';
+        return;
+      }
+
+      const score = (b) => (b.cover ? 1 : 0) + (b.pages > 0 ? 1 : 0) + (b.genre ? 1 : 0) + (b.resume ? 1 : 0);
+      found.sort((a, b) => score(b) - score(a));
+
+      const badgeColor = (src) => {
+        if (src === 'Google Books') return 'bg-bleugris/25 text-bleuprofond';
+        if (src === 'BnF') return 'bg-sauge/30 text-bleuprofond';
+        return 'bg-poudre/60 text-vieuxrose';
+      };
+
+      const checkPill = (ok, label) =>
+        `<span class="px-1.5 py-0.5 rounded text-[9px] font-medium ${ok ? 'bg-sauge/25 text-bleuprofond' : 'bg-gray-100 text-gray-400 line-through'}">${label}</span>`;
+
+      window._lastSearchBooks = found;
+      resultsDiv.innerHTML = statusBar + found.map((b, i) => `
+        <button
+          type="button"
+          onclick="applyFoundBook(${i})"
+          class="w-full text-left flex items-center gap-2.5 p-2 rounded-xl bg-white hover:bg-poudre/30 border border-bleugris/20 transition"
+        >
+          ${b.cover ? `<img src="${b.cover}" class="w-8 h-12 object-cover rounded shrink-0 bg-poudre/20" onerror="this.style.display='none'" />` : `<div class="w-8 h-12 rounded shrink-0 bg-poudre/30 flex items-center justify-center text-[9px] text-vieuxrose/70">Livre</div>`}
+          <div class="min-w-0 flex-1 space-y-1">
+            <div class="flex items-center gap-1.5">
+              <span class="px-1.5 py-0.5 rounded text-[9px] font-semibold shrink-0 ${badgeColor(b.source)}">${escapeHtml(b.source)}</span>
+              <p class="text-xs font-semibold text-bleuprofond truncate">${escapeHtml(b.titre)}</p>
+            </div>
+            <p class="text-[11px] text-bleuprofond/65 truncate">${escapeHtml(b.auteur || 'Auteur inconnu')}${b.edition ? ` · ${escapeHtml(b.edition)}` : ''}${b.pages ? ` · ${b.pages} p.` : ''}</p>
+            <div class="flex flex-wrap gap-1">
+              ${checkPill(!!b.cover, 'Couv')}
+              ${checkPill(b.pages > 0, 'Pages')}
+              ${checkPill(!!b.genre, 'Genre')}
+              ${checkPill(!!b.resume, 'Résumé')}
+            </div>
+          </div>
+          <span class="text-[10px] font-semibold text-vieuxrose shrink-0">Remplir</span>
+        </button>
+      `).join('');
+    }
+
+    function applyFoundBook(index) {
+      const all = window._lastSearchBooks || [];
+      const rawSelected = all[index];
+      if (!rawSelected) return;
+
+      const b = enrichFromAllResults(rawSelected, all);
+      if (b.titre) document.getElementById('f-titre').value = b.titre;
+      if (b.auteur) document.getElementById('f-auteur').value = b.auteur;
+      if (b.edition) document.getElementById('f-edition').value = b.edition;
+      if (b.pages > 0) document.getElementById('f-pages-totales').value = b.pages;
+      if (b.genre) document.getElementById('f-genre').value = b.genre;
+      if (b.resume) document.getElementById('f-resume').value = b.resume;
+      if (b.ean) document.getElementById('f-ean').value = b.ean;
+      if (b.cover) {
+        document.getElementById('f-couverture-url').value = b.cover;
+        const prev = document.getElementById('f-cover-preview');
+        prev.onerror = () => { prev.onerror = null; prev.src = generateCoverSVG(b.titre || 'Livre', b.auteur || ''); };
+        prev.src = getCoverUrl({ couverture_url: b.cover, titre: b.titre, auteur: b.auteur });
+      }
+      updateModalAutoCalcs();
+
+      const resultsDiv = document.getElementById('isbn-search-results');
+      resultsDiv.innerHTML = `<p class="text-xs text-saugeDark font-medium">Infos insérées (${escapeHtml(b._sources.join(' + '))}) ! Vérifie et enregistre.</p>`;
+    }
+
+    async function toggleBarcodeScanner() {
+      const wrapper = document.getElementById('scanner-wrapper');
+      if (!wrapper.classList.contains('hidden')) {
+        await stopBarcodeScanner();
+        return;
+      }
+
+      wrapper.classList.remove('hidden');
+      const status = document.getElementById('scanner-status');
+      status.textContent = 'Ouverture de la caméra...';
+
+      if (typeof Html5Qrcode === 'undefined') {
+        status.textContent = 'Bibliothèque de scan non chargée. Vérifie ta connexion.';
+        return;
+      }
+
+      try {
+        html5QrCodeInstance = new Html5Qrcode('isbn-reader');
+        await html5QrCodeInstance.start(
+          { facingMode: 'environment' },
+          {
+            fps: 10,
+            qrbox: { width: 250, height: 110 },
+            formatsToSupport: [Html5QrcodeSupportedFormats.EAN_13, Html5QrcodeSupportedFormats.EAN_8]
+          },
+          async (decodedText) => {
+            if (navigator.vibrate) navigator.vibrate(100);
+            document.getElementById('isbn-search-input').value = decodedText;
+            await stopBarcodeScanner();
+            searchBookByISBNOrTitle();
+          },
+          () => {}
+        );
+        status.textContent = 'Pointe le code-barres au dos du livre (évite les reflets).';
+      } catch (err) {
+        status.textContent = 'Impossible d’ouvrir la caméra ici. Saisis l’ISBN manuellement.';
+      }
+    }
+
+    async function stopBarcodeScanner() {
+      const wrapper = document.getElementById('scanner-wrapper');
+      if (html5QrCodeInstance) {
+        try {
+          if (html5QrCodeInstance.isScanning) await html5QrCodeInstance.stop();
+          html5QrCodeInstance.clear();
+        } catch (e) {}
+        html5QrCodeInstance = null;
+      }
+      if (wrapper) wrapper.classList.add('hidden');
+    }
+
+    /* =========================================================================
+    12. MODALE LIVRE (LECTURE SEULE + BOUTON CRAYON / AJOUT / ÉDITION)
     ========================================================================= */
     let uploadedCoverBase64 = '';
 
@@ -2266,11 +2624,16 @@
       const cancelBtn = document.getElementById('f-cancel-btn');
       const uploadLabel = document.getElementById('f-cover-upload-label');
       const coverUrlWrapper = document.getElementById('f-cover-url-wrapper');
+      const searchBlock = document.getElementById('isbn-search-block');
       const modalTitle = document.getElementById('book-modal-title');
       const modalSubtitle = document.getElementById('book-modal-subtitle');
       const hasId = Boolean(document.getElementById('f-id').value);
 
       form.querySelectorAll('input, select, textarea').forEach(el => {
+        if (el.id === 'isbn-search-input') {
+          el.disabled = false;
+          return;
+        }
         if (el.id !== 'f-id') el.disabled = !isEditing;
         if (!isEditing) {
           el.classList.add('bg-transparent', 'border-transparent', 'cursor-default', 'px-0');
@@ -2281,12 +2644,13 @@
         }
       });
 
+      if (searchBlock) searchBlock.classList.toggle('hidden', !isEditing);
       if (modalTitle) {
         if (!hasId) modalTitle.textContent = 'Ajouter un livre';
         else modalTitle.textContent = isEditing ? 'Modifier le livre' : 'Fiche du livre';
       }
       if (modalSubtitle) {
-        if (!hasId) modalSubtitle.textContent = 'Remplissez les informations de votre lecture';
+        if (!hasId) modalSubtitle.textContent = 'Remplissez ou recherchez votre livre via ISBN / titre';
         else modalSubtitle.textContent = isEditing ? 'Modifiez les informations puis enregistrez' : 'Cliquez sur le crayon pour modifier ce livre';
       }
 
@@ -2310,6 +2674,8 @@
 
     function openBookModal(id = null) {
       uploadedCoverBase64 = '';
+      document.getElementById('isbn-search-results').innerHTML = '';
+      document.getElementById('isbn-search-input').value = '';
       if (id) {
         const b = state.books.find(x => x.id === id);
         if (!b) return;
@@ -2318,9 +2684,11 @@
         document.getElementById('f-auteur').value = b.auteur || '';
         document.getElementById('f-edition').value = b.maison_edition || '';
         document.getElementById('f-saga').value = b.saga || '';
-        document.getElementById('f-tome').value = b.tome || '';
+        document.getElementById('f-ean').value = b.ean || '';
         document.getElementById('f-couverture-url').value = b.couverture_url || '';
-        document.getElementById('f-cover-preview').src = getCoverUrl(b);
+        const prev = document.getElementById('f-cover-preview');
+        prev.onerror = () => { prev.onerror = null; prev.src = generateCoverSVG(b.titre || 'Livre', b.auteur || ''); };
+        prev.src = getCoverUrl(b);
         document.getElementById('f-statut').value = b.statut || 'non lu';
         document.getElementById('f-genre').value = b.genre || '';
         document.getElementById('f-note').value = b.note || 0;
@@ -2346,7 +2714,8 @@
       if (window.lucide) lucide.createIcons();
     }
 
-    function closeBookModal() {
+    async function closeBookModal() {
+      await stopBarcodeScanner();
       const m = document.getElementById('book-modal');
       m.classList.add('hidden');
       m.classList.remove('flex');
@@ -2377,7 +2746,7 @@
         id, titre, auteur,
         maison_edition: document.getElementById('f-edition').value.trim(),
         saga: document.getElementById('f-saga').value.trim(),
-        tome: document.getElementById('f-tome').value.trim(),
+        ean: document.getElementById('f-ean').value.trim(),
         couverture_url: coverUrl,
         statut: document.getElementById('f-statut').value,
         genre: document.getElementById('f-genre').value.trim(),
@@ -2410,6 +2779,7 @@
       const id = document.getElementById('f-id').value;
       if (!id) return;
       state.books = state.books.filter(b => b.id !== id);
+      state.randomPalList = state.randomPalList.filter(b => b.id !== id);
       saveState();
       autoPushToSheet();
       closeBookModal();
