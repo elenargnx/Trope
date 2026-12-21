@@ -145,6 +145,7 @@
       aspect-ratio: 2 / 3;
       object-fit: cover;
       border-radius: 0.75rem;
+      background-color: rgba(247, 200, 211, 0.25);
       box-shadow: 0 6px 14px -4px rgba(45, 58, 71, 0.22);
     }
 
@@ -387,7 +388,7 @@
         <!-- Aperçu + Upload couverture -->
         <div class="flex flex-col sm:flex-row gap-5 items-start">
           <div class="w-28 sm:w-32 shrink-0 mx-auto sm:mx-0">
-            <img id="f-cover-preview" src="" alt="Aperçu couverture" class="book-cover w-full bg-poudre/30 border border-bleugris/20" />
+            <img id="f-cover-preview" src="" alt="Aperçu couverture" referrerpolicy="no-referrer" class="book-cover w-full bg-poudre/30 border border-bleugris/20" />
             <label id="f-cover-upload-label" class="mt-2 w-full cursor-pointer inline-flex items-center justify-center gap-1.5 text-xs font-medium py-2 px-3 rounded-xl bg-poudre/60 text-vieuxrose hover:bg-poudre transition">
               <i data-lucide="upload" class="w-3.5 h-3.5"></i>
               Importer image
@@ -422,8 +423,8 @@
           </div>
         </div>
 
-        <!-- Statut, Genre, Note -->
-        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3.5 pt-2 border-t border-bleugris/20">
+        <!-- Statut, Format, Genre, Note -->
+        <div class="grid grid-cols-1 sm:grid-cols-4 gap-3.5 pt-2 border-t border-bleugris/20">
           <div>
             <label class="block text-xs font-semibold text-bleuprofond/80 mb-1">Statut *</label>
             <select id="f-statut" class="w-full px-3.5 py-2.5 rounded-xl border border-bleugris/40 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-vieuxrose/40">
@@ -435,6 +436,10 @@
               <option value="dnf">Abandonné (DNF)</option>
               <option value="vendu">Vendu</option>
             </select>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-bleuprofond/80 mb-1">Format</label>
+            <input type="text" id="f-format" placeholder="Ex: Broché, Poche, Relié, Ebook" class="w-full px-3.5 py-2.5 rounded-xl border border-bleugris/40 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-vieuxrose/40" />
           </div>
           <div>
             <label class="block text-xs font-semibold text-bleuprofond/80 mb-1">Genre(s)</label>
@@ -568,7 +573,7 @@
 
   <script>
     /* =========================================================================
-1. URL APPS SCRIPT & CLÉS DE STOCKAGE
+       1. URL APPS SCRIPT & CLÉS DE STOCKAGE
     ========================================================================= */
     const DEFAULT_SHEET_URL = 'https://script.google.com/macros/s/AKfycbxHP4p1pu6DrCqhBLT7CkXDnSBoB6UPUrL7NClQNuzjy0J2dIQY9fc1VRvPaTkAz4PgIQ/exec';
     const STORAGE_KEY_BOOKS = 'rr_books_v1';
@@ -576,7 +581,7 @@
     const STORAGE_KEY_PIN = 'rr_pin_v1';
 
     /* =========================================================================
-2. UTILITAIRES : COUVERTURES SVG GÉNÉRÉES, DATES, CALCULS
+       2. UTILITAIRES : COUVERTURES SVG & OPTIMISATION IMAGES, DATES, CALCULS
     ========================================================================= */
     const COVER_PALETTES = [
       ['#B46A72', '#FFF7E6'], ['#2D3A47', '#F7C8D3'], ['#A8B58A', '#2D3A47'],
@@ -618,9 +623,39 @@
       return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
     }
 
+    function normalizeCoverUrl(rawUrl) {
+      let url = (rawUrl || '').trim();
+      if (!url) return '';
+      // Conversion automatique Google Drive -> miniature rapide
+      const driveMatch = url.match(/\/d\/([a-zA-Z0-9_-]+)/) || url.match(/[?&]id=([a-zA-Z0-9_-]+)/);
+      if (url.includes('drive.google.com') && driveMatch && driveMatch[1]) {
+        return `https://drive.google.com/thumbnail?id=${driveMatch[1]}&sz=w600`;
+      }
+      // Force HTTPS pour éviter le contenu mixte bloqué
+      if (url.startsWith('http://')) {
+        url = 'https://' + url.slice(7);
+      }
+      return url;
+    }
+
     function getCoverUrl(book) {
-      if (book.couverture_url && book.couverture_url.trim() !== '') return book.couverture_url;
+      const normalized = normalizeCoverUrl(book.couverture_url);
+      if (normalized) return normalized;
       return generateCoverSVG(book.titre, book.auteur, book.id ? book.id.length : 1);
+    }
+
+    function getFallbackCoverAttr(book) {
+      const fallback = generateCoverSVG(book.titre, book.auteur, book.id ? book.id.length : 1);
+      return `onerror="this.onerror=null;this.src='${fallback}';"`;
+    }
+
+    function isBookSold(book) {
+      return String(book.statut || '').trim().toLowerCase() === 'vendu';
+    }
+
+    function isBookOwned(book) {
+      const s = String(book.statut || '').trim().toLowerCase();
+      return s !== 'wishlist' && s !== 'vendu';
     }
 
     function isBookRead(book) {
@@ -717,31 +752,31 @@
     }
 
     /* =========================================================================
-3. JEU DE DONNÉES D'EXEMPLE RÉALISTE (18 LIVRES)
+       3. JEU DE DONNÉES D'EXEMPLE RÉALISTE (18 LIVRES)
     ========================================================================= */
     const DEFAULT_BOOKS = [
-      { id: 'b1', titre: 'Dream Harbor - 2 La librairie du Cinnamon Roll', saga: 'Dream Harbor', tome: '2', auteur: 'Laurie Gilmore', maison_edition: 'Hugo Roman', genre: 'Romance, Feel-good', couverture_url: '', resume: 'Une librairie cosy, des indices mystérieux laissés entre les pages et une romance automnale irrésistible.', statut: 'en cours', note: 0, avis: '', pages_totales: 361, pages_lues: 108, date_debut: '2026-11-25', date_fin: '', date_achat: '2026-11-10', prix_achat: 17.50 },
-      { id: 'b2', titre: 'The love hypothesis', saga: '', tome: '', auteur: 'Ali Hazelwood', maison_edition: 'Hauteville', genre: 'Romance, Contemporain', couverture_url: '', resume: 'Pour convaincre sa meilleure amie qu’elle a tourné la page, Olive embrasse le premier homme venu : le redoutable Dr Carlsen.', statut: 'terminé', note: 4, avis: 'Une lecture hyper fluide et drôle, j’ai adoré l’alchimie entre Olive et Adam.', pages_totales: 447, pages_lues: 447, date_debut: '2026-11-15', date_fin: '2026-11-17', date_achat: '2026-10-20', prix_achat: 18.00 },
-      { id: 'b3', titre: 'Grand mariage petits meurtres et mauvais esprits', saga: '', tome: '', auteur: 'Érine Kova', maison_edition: 'Hugo Roman', genre: 'Fantasy, Humour', couverture_url: '', resume: 'Entre un mariage chaotique, des malédictions familiales et des enquêtes surnaturelles, rien ne se passe comme prévu.', statut: 'terminé', note: 2, avis: 'Lecture rapide mais je n’ai pas accroché à l’humour.', pages_totales: 328, pages_lues: 328, date_debut: '2026-11-18', date_fin: '2026-11-19', date_achat: '2026-11-02', prix_achat: 16.90 },
-      { id: 'b4', titre: 'Les héritiers du chaos - 1 Le pacte de sang', saga: 'Les héritiers du chaos', tome: '1', auteur: 'Laura S. Wild', maison_edition: 'Hugo Roman', genre: 'Romantasy', couverture_url: '', resume: 'Un pacte interdit dans un royaume déchiré par la magie et les complots.', statut: 'terminé', note: 4, avis: 'Très bon univers, j’ai hâte de lire la suite.', pages_totales: 384, pages_lues: 384, date_debut: '2026-10-17', date_fin: '2026-10-24', date_achat: '2026-09-15', prix_achat: 19.00 },
-      { id: 'b5', titre: "As - 1 L'as de coeur", saga: 'As', tome: '1', auteur: 'Morgan Moncomble', maison_edition: 'Hugo Poche', genre: 'Romance, Thriller', couverture_url: '', resume: 'Un jeu de séduction dangereux au cœur d’un casino clandestin.', statut: 'terminé', note: 3, avis: 'Sympa mais pas mon préféré de l’autrice.', pages_totales: 533, pages_lues: 533, date_debut: '2026-10-05', date_fin: '2026-10-17', date_achat: '2026-08-22', prix_achat: 9.20 },
-      { id: 'b6', titre: 'The half king', saga: '', tome: '', auteur: 'Melissa Landers', maison_edition: 'De Saxus', genre: 'Fantasy, Romantasy', couverture_url: '', resume: 'Une voyante est forcée de servir un roi maudit mi-homme mi-ombre.', statut: 'terminé', note: 4, avis: 'Captivant du début à la fin !', pages_totales: 507, pages_lues: 507, date_debut: '2026-09-26', date_fin: '2026-09-28', date_achat: '2026-09-01', prix_achat: 22.90 },
-      { id: 'b7', titre: 'Twisted - 1 Love', saga: 'Twisted', tome: '1', auteur: 'Ana Huang', maison_edition: 'Hugo Roman', genre: 'Romance', couverture_url: '', resume: 'Il a un cœur de glace, elle est un rayon de soleil. Il est le meilleur ami de son frère.', statut: 'terminé', note: 4, avis: 'Addictif !', pages_totales: 404, pages_lues: 404, date_debut: '2026-09-17', date_fin: '2026-09-18', date_achat: '2026-07-10', prix_achat: 17.00 },
-      { id: 'b8', titre: 'Dirty Air - 1 Throttled', saga: 'Dirty Air', tome: '1', auteur: 'Lauren Asher', maison_edition: 'Hugo Roman', genre: 'Romance, Sport', couverture_url: '', resume: 'L’univers impitoyable de la Formule 1 et une romance interdite.', statut: 'terminé', note: 3, avis: 'Bonne lecture d’été.', pages_totales: 442, pages_lues: 442, date_debut: '2026-09-04', date_fin: '2026-09-16', date_achat: '2026-06-18', prix_achat: 17.50 },
-      { id: 'b9', titre: 'Windy City - 2 The right move', saga: 'Windy City', tome: '2', auteur: 'Liz Tomforde', maison_edition: 'Hugo Roman', genre: 'Romance, Sport', couverture_url: '', resume: 'Une colocation forcée avec un joueur de basket solitaire.', statut: 'terminé', note: 4, avis: 'Ryan Shay est incroyable.', pages_totales: 640, pages_lues: 640, date_debut: '2026-08-31', date_fin: '2026-09-03', date_achat: '2026-08-05', prix_achat: 18.50 },
-      { id: 'b10', titre: 'Chestnut Springs - 5 Hopeless', saga: 'Chestnut Springs', tome: '5', auteur: 'Elsie Silver', maison_edition: 'Hugo Roman', genre: 'Romance', couverture_url: '', resume: 'Retour au ranch pour le dernier tome de la saga Chestnut Springs.', statut: 'terminé', note: 5, avis: 'Un immense coup de cœur, le meilleur de la saga !', pages_totales: 464, pages_lues: 464, date_debut: '2026-05-12', date_fin: '2026-05-16', date_achat: '2026-04-28', prix_achat: 17.00 },
-      { id: 'b11', titre: 'Bride - 1 Bride', saga: 'Bride', tome: '1', auteur: 'Ali Hazelwood', maison_edition: 'Nox Albin Michel', genre: 'Romantasy', couverture_url: '', resume: 'Un mariage arrangé entre une vampire et le chef des loups-garous.', statut: 'terminé', note: 5, avis: 'Dévoré d’une traite !', pages_totales: 496, pages_lues: 496, date_debut: '2025-06-15', date_fin: '2025-06-18', date_achat: '2025-05-30', prix_achat: 21.90 },
-      { id: 'b12', titre: "Adeline - 1 L'ombre d'Adeline", saga: 'Adeline', tome: '1', auteur: 'H.D. Carlton', maison_edition: 'Hugo Roman', genre: 'Dark Romance', couverture_url: '', resume: 'Entre un manoir mystérieux et un harceleur dangereux, Adeline doit survivre.', statut: 'non lu', note: 0, avis: '', pages_totales: 540, pages_lues: 0, date_debut: '', date_fin: '', date_achat: '2026-11-28', prix_achat: 18.00 },
-      { id: 'b13', titre: 'Bodyguard - 5 Oscar', saga: 'Bodyguard', tome: '5', auteur: 'Laura S. Wild', maison_edition: 'Hugo Roman', genre: 'Romance', couverture_url: '', resume: 'Le dernier tome de la famille Bodyguard.', statut: 'non lu', note: 0, avis: '', pages_totales: 420, pages_lues: 0, date_debut: '', date_fin: '', date_achat: '2026-10-12', prix_achat: 17.00 },
-      { id: 'b14', titre: 'Seasons - 4 Un été pour te retrouver', saga: 'Seasons', tome: '4', auteur: 'Morgan Moncomble', maison_edition: 'Hugo Roman', genre: 'Romance, Thriller', couverture_url: '', resume: 'Le final tant attendu de la saga Seasons.', statut: 'non lu', note: 0, avis: '', pages_totales: 480, pages_lues: 0, date_debut: '', date_fin: '', date_achat: '2026-12-01', prix_achat: 18.50 },
-      { id: 'b15', titre: 'Vancouver Storm - 2 The fake out', saga: 'Vancouver Storm', tome: '2', auteur: 'Stephanie Archer', maison_edition: 'Hugo Roman', genre: 'Romance, Sport', couverture_url: '', resume: 'Un faux couple avec le capitaine de l’équipe de hockey.', statut: 'non lu', note: 0, avis: '', pages_totales: 410, pages_lues: 0, date_debut: '', date_fin: '', date_achat: '2026-12-04', prix_achat: 17.00 },
-      { id: 'b16', titre: 'Dreamland billionaires - 1 The fine print', saga: 'Dreamland billionaires', tome: '1', auteur: 'Lauren Asher', maison_edition: 'Hugo Roman', genre: 'Romance', couverture_url: '', resume: 'Zahra est engagée pour réinventer le parc d’attractions le plus exigeant du monde.', statut: 'wishlist', note: 0, avis: '', pages_totales: 448, pages_lues: 0, date_debut: '', date_fin: '', date_achat: '', prix_achat: 17.50 },
-      { id: 'b17', titre: 'Love on the brain', saga: '', tome: '', auteur: 'Ali Hazelwood', maison_edition: 'Hauteville', genre: 'Romance, Contemporain', couverture_url: '', resume: 'Une neuroscientifique doit collaborer avec son rival de toujours.', statut: 'wishlist', note: 0, avis: '', pages_totales: 384, pages_lues: 0, date_debut: '', date_fin: '', date_achat: '', prix_achat: 18.00 },
-      { id: 'b18', titre: 'Burning for a Yakuza', saga: '', tome: '', auteur: 'Romy Lynn', maison_edition: 'Addictives', genre: 'Dark Romance', couverture_url: '', resume: 'Une passion interdite dans les bas-fonds de Tokyo.', statut: 'dnf', note: 1, avis: 'Abandonné à la page 80, je n’accrochais pas aux personnages.', pages_totales: 390, pages_lues: 80, date_debut: '2026-03-02', date_fin: '', date_achat: '2026-02-14', prix_achat: 15.90 }
+      { id: 'b1', titre: 'Dream Harbor - 2 La librairie du Cinnamon Roll', saga: 'Dream Harbor', tome: '2', auteur: 'Laurie Gilmore', maison_edition: 'Hugo Roman', format: 'Broché', genre: 'Romance, Feel-good', couverture_url: '', resume: 'Une librairie cosy, des indices mystérieux laissés entre les pages et une romance automnale irrésistible.', statut: 'en cours', note: 0, avis: '', pages_totales: 361, pages_lues: 108, date_debut: '2026-11-25', date_fin: '', date_achat: '2026-11-10', prix_achat: 17.50 },
+      { id: 'b2', titre: 'The love hypothesis', saga: '', tome: '', auteur: 'Ali Hazelwood', maison_edition: 'Hauteville', format: 'Broché', genre: 'Romance, Contemporain', couverture_url: '', resume: 'Pour convaincre sa meilleure amie qu’elle a tourné la page, Olive embrasse le premier homme venu : le redoutable Dr Carlsen.', statut: 'terminé', note: 4, avis: 'Une lecture hyper fluide et drôle, j’ai adoré l’alchimie entre Olive et Adam.', pages_totales: 447, pages_lues: 447, date_debut: '2026-11-15', date_fin: '2026-11-17', date_achat: '2026-10-20', prix_achat: 18.00 },
+      { id: 'b3', titre: 'Grand mariage petits meurtres et mauvais esprits', saga: '', tome: '', auteur: 'Érine Kova', maison_edition: 'Hugo Roman', format: 'Broché', genre: 'Fantasy, Humour', couverture_url: '', resume: 'Entre un mariage chaotique, des malédictions familiales et des enquêtes surnaturelles, rien ne se passe comme prévu.', statut: 'terminé', note: 2, avis: 'Lecture rapide mais je n’ai pas accroché à l’humour.', pages_totales: 328, pages_lues: 328, date_debut: '2026-11-18', date_fin: '2026-11-19', date_achat: '2026-11-02', prix_achat: 16.90 },
+      { id: 'b4', titre: 'Les héritiers du chaos - 1 Le pacte de sang', saga: 'Les héritiers du chaos', tome: '1', auteur: 'Laura S. Wild', maison_edition: 'Hugo Roman', format: 'Broché', genre: 'Romantasy', couverture_url: '', resume: 'Un pacte interdit dans un royaume déchiré par la magie et les complots.', statut: 'terminé', note: 4, avis: 'Très bon univers, j’ai hâte de lire la suite.', pages_totales: 384, pages_lues: 384, date_debut: '2026-10-17', date_fin: '2026-10-24', date_achat: '2026-09-15', prix_achat: 19.00 },
+      { id: 'b5', titre: "As - 1 L'as de coeur", saga: 'As', tome: '1', auteur: 'Morgan Moncomble', maison_edition: 'Hugo Poche', format: 'Poche', genre: 'Romance, Thriller', couverture_url: '', resume: 'Un jeu de séduction dangereux au cœur d’un casino clandestin.', statut: 'terminé', note: 3, avis: 'Sympa mais pas mon préféré de l’autrice.', pages_totales: 533, pages_lues: 533, date_debut: '2026-10-05', date_fin: '2026-10-17', date_achat: '2026-08-22', prix_achat: 9.20 },
+      { id: 'b6', titre: 'The half king', saga: '', tome: '', auteur: 'Melissa Landers', maison_edition: 'De Saxus', format: 'Relié', genre: 'Fantasy, Romantasy', couverture_url: '', resume: 'Une voyante est forcée de servir un roi maudit mi-homme mi-ombre.', statut: 'terminé', note: 4, avis: 'Captivant du début à la fin !', pages_totales: 507, pages_lues: 507, date_debut: '2026-09-26', date_fin: '2026-09-28', date_achat: '2026-09-01', prix_achat: 22.90 },
+      { id: 'b7', titre: 'Twisted - 1 Love', saga: 'Twisted', tome: '1', auteur: 'Ana Huang', maison_edition: 'Hugo Roman', format: 'Broché', genre: 'Romance', couverture_url: '', resume: 'Il a un cœur de glace, elle est un rayon de soleil. Il est le meilleur ami de son frère.', statut: 'terminé', note: 4, avis: 'Addictif !', pages_totales: 404, pages_lues: 404, date_debut: '2026-09-17', date_fin: '2026-09-18', date_achat: '2026-07-10', prix_achat: 17.00 },
+      { id: 'b8', titre: 'Dirty Air - 1 Throttled', saga: 'Dirty Air', tome: '1', auteur: 'Lauren Asher', maison_edition: 'Hugo Roman', format: 'Broché', genre: 'Romance, Sport', couverture_url: '', resume: 'L’univers impitoyable de la Formule 1 et une romance interdite.', statut: 'terminé', note: 3, avis: 'Bonne lecture d’été.', pages_totales: 442, pages_lues: 442, date_debut: '2026-09-04', date_fin: '2026-09-16', date_achat: '2026-06-18', prix_achat: 17.50 },
+      { id: 'b9', titre: 'Windy City - 2 The right move', saga: 'Windy City', tome: '2', auteur: 'Liz Tomforde', maison_edition: 'Hugo Roman', format: 'Broché', genre: 'Romance, Sport', couverture_url: '', resume: 'Une colocation forcée avec un joueur de basket solitaire.', statut: 'terminé', note: 4, avis: 'Ryan Shay est incroyable.', pages_totales: 640, pages_lues: 640, date_debut: '2026-08-31', date_fin: '2026-09-03', date_achat: '2026-08-05', prix_achat: 18.50 },
+      { id: 'b10', titre: 'Chestnut Springs - 5 Hopeless', saga: 'Chestnut Springs', tome: '5', auteur: 'Elsie Silver', maison_edition: 'Hugo Roman', format: 'Broché', genre: 'Romance', couverture_url: '', resume: 'Retour au ranch pour le dernier tome de la saga Chestnut Springs.', statut: 'terminé', note: 5, avis: 'Un immense coup de cœur, le meilleur de la saga !', pages_totales: 464, pages_lues: 464, date_debut: '2026-05-12', date_fin: '2026-05-16', date_achat: '2026-04-28', prix_achat: 17.00 },
+      { id: 'b11', titre: 'Bride - 1 Bride', saga: 'Bride', tome: '1', auteur: 'Ali Hazelwood', maison_edition: 'Nox Albin Michel', format: 'Relié', genre: 'Romantasy', couverture_url: '', resume: 'Un mariage arrangé entre une vampire et le chef des loups-garous.', statut: 'terminé', note: 5, avis: 'Dévoré d’une traite !', pages_totales: 496, pages_lues: 496, date_debut: '2025-06-15', date_fin: '2025-06-18', date_achat: '2025-05-30', prix_achat: 21.90 },
+      { id: 'b12', titre: "Adeline - 1 L'ombre d'Adeline", saga: 'Adeline', tome: '1', auteur: 'H.D. Carlton', maison_edition: 'Hugo Roman', format: 'Broché', genre: 'Dark Romance', couverture_url: '', resume: 'Entre un manoir mystérieux et un harceleur dangereux, Adeline doit survivre.', statut: 'non lu', note: 0, avis: '', pages_totales: 540, pages_lues: 0, date_debut: '', date_fin: '', date_achat: '2026-11-28', prix_achat: 18.00 },
+      { id: 'b13', titre: 'Bodyguard - 5 Oscar', saga: 'Bodyguard', tome: '5', auteur: 'Laura S. Wild', maison_edition: 'Hugo Roman', format: 'Broché', genre: 'Romance', couverture_url: '', resume: 'Le dernier tome de la famille Bodyguard.', statut: 'non lu', note: 0, avis: '', pages_totales: 420, pages_lues: 0, date_debut: '', date_fin: '', date_achat: '2026-10-12', prix_achat: 17.00 },
+      { id: 'b14', titre: 'Seasons - 4 Un été pour te retrouver', saga: 'Seasons', tome: '4', auteur: 'Morgan Moncomble', maison_edition: 'Hugo Roman', format: 'Broché', genre: 'Romance, Thriller', couverture_url: '', resume: 'Le final tant attendu de la saga Seasons.', statut: 'non lu', note: 0, avis: '', pages_totales: 480, pages_lues: 0, date_debut: '', date_fin: '', date_achat: '2026-12-01', prix_achat: 18.50 },
+      { id: 'b15', titre: 'Vancouver Storm - 2 The fake out', saga: 'Vancouver Storm', tome: '2', auteur: 'Stephanie Archer', maison_edition: 'Hugo Roman', format: 'Broché', genre: 'Romance, Sport', couverture_url: '', resume: 'Un faux couple avec le capitaine de l’équipe de hockey.', statut: 'non lu', note: 0, avis: '', pages_totales: 410, pages_lues: 0, date_debut: '', date_fin: '', date_achat: '2026-12-04', prix_achat: 17.00 },
+      { id: 'b16', titre: 'Dreamland billionaires - 1 The fine print', saga: 'Dreamland billionaires', tome: '1', auteur: 'Lauren Asher', maison_edition: 'Hugo Roman', format: 'Broché', genre: 'Romance', couverture_url: '', resume: 'Zahra est engagée pour réinventer le parc d’attractions le plus exigeant du monde.', statut: 'wishlist', note: 0, avis: '', pages_totales: 448, pages_lues: 0, date_debut: '', date_fin: '', date_achat: '', prix_achat: 17.50 },
+      { id: 'b17', titre: 'Love on the brain', saga: '', tome: '', auteur: 'Ali Hazelwood', maison_edition: 'Hauteville', format: 'Broché', genre: 'Romance, Contemporain', couverture_url: '', resume: 'Une neuroscientifique doit collaborer avec son rival de toujours.', statut: 'wishlist', note: 0, avis: '', pages_totales: 384, pages_lues: 0, date_debut: '', date_fin: '', date_achat: '', prix_achat: 18.00 },
+      { id: 'b18', titre: 'Burning for a Yakuza', saga: '', tome: '', auteur: 'Romy Lynn', maison_edition: 'Addictives', format: 'Poche', genre: 'Dark Romance', couverture_url: '', resume: 'Une passion interdite dans les bas-fonds de Tokyo.', statut: 'dnf', note: 1, avis: 'Abandonné à la page 80, je n’accrochais pas aux personnages.', pages_totales: 390, pages_lues: 80, date_debut: '2026-03-02', date_fin: '', date_achat: '2026-02-14', prix_achat: 15.90 }
     ];
 
     /* =========================================================================
-4. ÉTAT GLOBAL, PIN & PERSISTANCE LOCALSTORAGE
+       4. ÉTAT GLOBAL, PIN & PERSISTANCE LOCALSTORAGE
     ========================================================================= */
     let state = {
       currentPage: 'home',
@@ -934,7 +969,7 @@
     }
 
     /* =========================================================================
-5. NAVIGATION
+       5. NAVIGATION
     ========================================================================= */
     function navigate(page) {
       state.currentPage = page;
@@ -977,7 +1012,7 @@
     }
 
     /* =========================================================================
-6. PAGE ACCUEIL (DASHBOARD)
+       6. PAGE ACCUEIL (DASHBOARD)
     ========================================================================= */
     function renderHome(container) {
       const currentYear = 2026;
@@ -999,7 +1034,7 @@
         const timeLeft = formatMinutesToHM(estimateReadingMinutes(tot - read));
         return `
           <div class="soft-card p-5 flex flex-col sm:flex-row gap-4 sm:gap-5 items-center sm:items-start">
-            <img src="${getCoverUrl(book)}" onclick="openBookModal('${book.id}')" class="book-cover w-24 sm:w-28 shrink-0 cursor-pointer hover:opacity-95 transition" alt="${book.titre}" />
+            <img src="${getCoverUrl(book)}" ${getFallbackCoverAttr(book)} loading="lazy" decoding="async" referrerpolicy="no-referrer" onclick="openBookModal('${book.id}')" class="book-cover w-24 sm:w-28 shrink-0 cursor-pointer hover:opacity-95 transition" alt="${book.titre}" />
             <div class="flex-1 w-full text-center sm:text-left">
               <span class="inline-block px-2.5 py-0.5 rounded-full text-[11px] font-semibold badge-encours mb-2">Lecture en cours</span>
               <h3 onclick="openBookModal('${book.id}')" class="font-playfair font-bold text-xl text-bleuprofond cursor-pointer hover:text-vieuxrose transition">${book.titre}</h3>
@@ -1040,7 +1075,7 @@
 
       const rouletteHtml = state.rouletteBook ? `
         <div class="mt-4 p-4 rounded-2xl bg-vanille border border-poudre flex items-center gap-4 animate-reveal">
-          <img src="${getCoverUrl(state.rouletteBook)}" class="book-cover w-16 shrink-0" alt="${state.rouletteBook.titre}" />
+          <img src="${getCoverUrl(state.rouletteBook)}" ${getFallbackCoverAttr(state.rouletteBook)} loading="lazy" decoding="async" referrerpolicy="no-referrer" class="book-cover w-16 shrink-0" alt="${state.rouletteBook.titre}" />
           <div class="flex-1 min-w-0">
             <p class="text-[10px] uppercase tracking-wider font-semibold text-vieuxrose">Suggestion du destin</p>
             <h4 class="font-playfair font-bold text-base text-bleuprofond truncate">${state.rouletteBook.titre}</h4>
@@ -1118,7 +1153,7 @@
               <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-3 xl:grid-cols-4 gap-4">
                 ${latestRead.map(book => `
                   <div onclick="openBookModal('${book.id}')" class="soft-card soft-card-hover p-3 cursor-pointer flex flex-col">
-                    <img src="${getCoverUrl(book)}" class="book-cover w-full mb-2.5" alt="${book.titre}" />
+                    <img src="${getCoverUrl(book)}" ${getFallbackCoverAttr(book)} loading="lazy" decoding="async" referrerpolicy="no-referrer" class="book-cover w-full mb-2.5" alt="${book.titre}" />
                     <h4 class="font-playfair font-bold text-sm text-bleuprofond line-clamp-2 leading-snug">${book.titre}</h4>
                     <p class="text-[11px] text-bleuprofond/60 truncate mt-0.5">${book.auteur}</p>
                     <div class="mt-auto pt-1.5 flex items-center justify-between">
@@ -1220,7 +1255,7 @@
     }
 
     /* =========================================================================
-7. PAGE BIBLIOTHÈQUE
+       7. PAGE BIBLIOTHÈQUE
     ========================================================================= */
     function getFilteredBooks() {
       const q = state.library.search.toLowerCase().trim();
@@ -1355,7 +1390,7 @@
         resultsEl.innerHTML = `<div class="lib-grid-galerie w-full">
           ${filtered.map(b => `
             <div onclick="openBookModal('${b.id}')" class="soft-card soft-card-hover p-2.5 cursor-pointer flex flex-col min-w-0">
-              <img src="${getCoverUrl(b)}" class="book-cover w-full mb-2" alt="${b.titre}" />
+              <img src="${getCoverUrl(b)}" ${getFallbackCoverAttr(b)} loading="lazy" decoding="async" referrerpolicy="no-referrer" class="book-cover w-full mb-2" alt="${b.titre}" />
               <h4 class="font-playfair font-bold text-xs sm:text-sm text-bleuprofond line-clamp-2 leading-snug break-words">${b.titre}</h4>
               <p class="text-[11px] text-bleuprofond/60 truncate mt-0.5">${b.auteur}</p>
               <div class="mt-auto pt-2 flex items-center justify-between gap-1 flex-wrap">
@@ -1369,7 +1404,7 @@
         resultsEl.innerHTML = `<div class="lib-grid-cartes w-full">
           ${filtered.map(b => `
             <div onclick="openBookModal('${b.id}')" class="soft-card soft-card-hover p-3.5 cursor-pointer flex gap-3 sm:gap-4 min-w-0">
-              <img src="${getCoverUrl(b)}" class="book-cover w-20 sm:w-24 shrink-0 self-start" alt="${b.titre}" />
+              <img src="${getCoverUrl(b)}" ${getFallbackCoverAttr(b)} loading="lazy" decoding="async" referrerpolicy="no-referrer" class="book-cover w-20 sm:w-24 shrink-0 self-start" alt="${b.titre}" />
               <div class="flex-1 min-w-0">
                 <div class="flex items-start justify-between gap-2 flex-wrap">
                   <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold ${getStatusBadgeClass(b.statut)}">${getStatusLabel(b.statut)}</span>
@@ -1380,6 +1415,7 @@
                 <p class="text-xs text-bleuprofond/75 line-clamp-2 mt-1.5">${b.resume || 'Aucun résumé renseigné.'}</p>
                 <div class="mt-2 flex flex-wrap gap-x-2 gap-y-0.5 text-[10px] text-bleuprofond/60">
                   <span>${b.pages_totales} pages</span>
+                  ${b.format ? `<span>· ${b.format}</span>` : ''}
                   ${b.genre ? `<span>· ${b.genre}</span>` : ''}
                   ${b.date_fin ? `<span>· Lu le ${formatDateFR(b.date_fin)}</span>` : ''}
                 </div>
@@ -1420,14 +1456,15 @@
     }
 
     /* =========================================================================
-8. PAGE CALENDRIER & STATS D'ACHATS
+       8. PAGE CALENDRIER & STATS D'ACHATS (EXCLUT "VENDU")
     ========================================================================= */
     const MONTHS_FR = ['Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin', 'Juillet', 'Août', 'Septembre', 'Octobre', 'Novembre', 'Décembre'];
 
     function renderCalendar(container) {
       const { year, month, viewMode, filterMode } = state.calendar;
 
-      const boughtYear = state.books.filter(b => b.date_achat && b.date_achat.startsWith(String(year)));
+      // Exclure les livres vendus du montant total et des stats de budget
+      const boughtYear = state.books.filter(b => !isBookSold(b) && b.date_achat && b.date_achat.startsWith(String(year)));
       const monthPrefix = `${year}-${String(month + 1).padStart(2, '0')}`;
       const boughtMonth = boughtYear.filter(b => b.date_achat.startsWith(monthPrefix));
       const spendYear = boughtYear.reduce((s, b) => s + (Number(b.prix_achat) || 0), 0);
@@ -1476,7 +1513,7 @@
         const monthsCards = MONTHS_FR.map((mName, idx) => {
           const pref = `${year}-${String(idx + 1).padStart(2, '0')}`;
           const readCount = state.books.filter(b => isBookRead(b) && b.date_fin.startsWith(pref)).length;
-          const buyCount = state.books.filter(b => b.date_achat && b.date_achat.startsWith(pref)).length;
+          const buyCount = state.books.filter(b => !isBookSold(b) && b.date_achat && b.date_achat.startsWith(pref)).length;
           return `
             <div onclick="state.calendar.month=${idx}; state.calendar.viewMode='mensuel'; renderPage();" class="p-4 rounded-2xl bg-vanille/70 border border-bleugris/30 hover:border-vieuxrose cursor-pointer transition">
               <h4 class="font-playfair font-bold text-base text-bleuprofond mb-2">${mName}</h4>
@@ -1539,7 +1576,7 @@
                 <strong class="font-playfair text-2xl text-vieuxrose">${spendYear.toFixed(0)} €</strong>
               </div>
             </div>
-            <p class="text-xs text-bleuprofond/70 text-center">Prix moyen par livre en ${year} : <strong>${avgPrice.toFixed(2)} €</strong></p>
+            <p class="text-xs text-bleuprofond/70 text-center">Prix moyen par livre en ${year} : <strong>${avgPrice.toFixed(2)} €</strong><br /><span class="text-[10px] text-bleuprofond/50">(Hors livres vendus)</span></p>
           </div>
           <div class="lg:col-span-2 soft-card p-5">
             <h3 class="font-playfair font-bold text-xl text-bleuprofond mb-3">Achetés vs Lus (${year})</h3>
@@ -1554,7 +1591,7 @@
         if (isBookRead(b) && b.date_fin.startsWith(String(year))) {
           readPerMonth[parseInt(b.date_fin.slice(5, 7), 10) - 1]++;
         }
-        if (b.date_achat && b.date_achat.startsWith(String(year))) {
+        if (!isBookSold(b) && b.date_achat && b.date_achat.startsWith(String(year))) {
           buyPerMonth[parseInt(b.date_achat.slice(5, 7), 10) - 1]++;
         }
       });
@@ -1593,14 +1630,14 @@
       if (read.length) {
         html += `<p class="text-xs font-semibold uppercase tracking-wider text-saugeDark">Lectures</p>` +
           read.map(b => `<div onclick="closeDayModal(); openBookModal('${b.id}')" class="p-3 rounded-xl bg-vanille flex items-center gap-3 cursor-pointer hover:bg-poudre/30">
-            <img src="${getCoverUrl(b)}" class="book-cover w-10" />
+            <img src="${getCoverUrl(b)}" ${getFallbackCoverAttr(b)} loading="lazy" decoding="async" referrerpolicy="no-referrer" class="book-cover w-10" />
             <div><p class="font-semibold text-sm">${b.titre}</p><p class="text-xs text-bleuprofond/65">${b.date_debut===dateStr?'Début':''}${b.date_fin===dateStr?' Fin':''}</p></div>
           </div>`).join('');
       }
       if (bought.length) {
         html += `<p class="text-xs font-semibold uppercase tracking-wider text-bleuprofond/70 mt-3">Achats</p>` +
           bought.map(b => `<div onclick="closeDayModal(); openBookModal('${b.id}')" class="p-3 rounded-xl bg-vanille flex items-center gap-3 cursor-pointer hover:bg-poudre/30">
-            <img src="${getCoverUrl(b)}" class="book-cover w-10" />
+            <img src="${getCoverUrl(b)}" ${getFallbackCoverAttr(b)} loading="lazy" decoding="async" referrerpolicy="no-referrer" class="book-cover w-10" />
             <div><p class="font-semibold text-sm">${b.titre}</p><p class="text-xs text-bleuprofond/65">${b.prix_achat ? b.prix_achat + ' €' : 'Acheté'}</p></div>
           </div>`).join('');
       }
@@ -1617,7 +1654,7 @@
     }
 
     /* =========================================================================
-9. PAGE STATISTIQUES
+       9. PAGE STATISTIQUES (EXCLUT "VENDU" DES FORMATS, ÉDITEURS & MONTANT TOTAL)
     ========================================================================= */
     function renderStats(container) {
       const readAll = state.books.filter(isBookRead);
@@ -1632,11 +1669,27 @@
       const rated2026 = read2026.filter(b => b.note > 0);
       const avgNote2026 = rated2026.length ? (rated2026.reduce((s, b) => s + Number(b.note), 0) / rated2026.length).toFixed(1) : '—';
 
-      const owned = state.books.filter(b => b.statut !== 'wishlist' && b.statut !== 'vendu');
+      // Livres possédés (hors wishlist et hors vendu)
+      const owned = state.books.filter(isBookOwned);
       const totalPagesOwned = owned.reduce((s, b) => s + (Number(b.pages_totales) || 0), 0);
       const totalPagesRead = state.books.reduce((s, b) => s + (Number(b.pages_lues) || 0), 0);
       const palPages = state.books.filter(b => b.statut === 'non lu').reduce((s, b) => s + (Number(b.pages_totales) || 0), 0);
       const pagesPct = totalPagesOwned ? Math.min(100, Math.round((totalPagesRead / totalPagesOwned) * 100)) : 0;
+
+      // Montant total de la bibliothèque (hors wishlist et hors vendu)
+      const totalLibraryValue = owned.reduce((s, b) => s + (Number(b.prix_achat) || 0), 0);
+
+      // Compteurs Formats & Maisons d'édition (hors wishlist et hors vendu)
+      const formatMap = {};
+      const editionMap = {};
+      owned.forEach(b => {
+        const fmt = (b.format || '').trim();
+        if (fmt) formatMap[fmt] = (formatMap[fmt] || 0) + 1;
+        const ed = (b.maison_edition || '').trim();
+        if (ed) editionMap[ed] = (editionMap[ed] || 0) + 1;
+      });
+      const topFormats = Object.entries(formatMap).sort((a, b) => b[1] - a[1]);
+      const topEditions = Object.entries(editionMap).sort((a, b) => b[1] - a[1]).slice(0, 8);
 
       const pages2026 = read2026.reduce((s, b) => s + (Number(b.pages_totales) || 0), 0);
       const timeAllHM = formatMinutesToHM(estimateReadingMinutes(totalPagesRead));
@@ -1653,7 +1706,7 @@
           <p class="font-cormorant italic text-lg text-bleuprofond/70">Votre parcours de lecture en chiffres (vitesse réf. : ${state.settings.vitesseLecture} pages/h)</p>
         </div>
 
-        <div class="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+        <div class="grid grid-cols-2 lg:grid-cols-5 gap-4 mb-6">
           <div class="soft-card p-5">
             <p class="text-xs uppercase tracking-wider text-bleuprofond/60">Lectures All Time</p>
             <p class="font-playfair font-bold text-3xl text-vieuxrose mt-1">${readAll.length}</p>
@@ -1673,6 +1726,11 @@
             <p class="text-xs uppercase tracking-wider text-bleuprofond/60">Temps estimé</p>
             <p class="font-playfair font-bold text-2xl sm:text-3xl text-saugeDark mt-1">${timeAllHM}</p>
             <p class="text-[11px] text-bleuprofond/60 mt-1">2026 : ${time2026HM}</p>
+          </div>
+          <div class="soft-card p-5 col-span-2 lg:col-span-1">
+            <p class="text-xs uppercase tracking-wider text-bleuprofond/60">Valeur biblio</p>
+            <p class="font-playfair font-bold text-2xl sm:text-3xl text-vieuxrose mt-1">${totalLibraryValue.toFixed(2)} €</p>
+            <p class="text-[11px] text-bleuprofond/60 mt-1">${owned.length} livres (hors vendus)</p>
           </div>
         </div>
 
@@ -1694,6 +1752,31 @@
           <div class="soft-card p-5">
             <h3 class="font-playfair font-bold text-xl text-bleuprofond mb-3">Répartition par notes</h3>
             <div class="h-64"><canvas id="chart-ratings"></canvas></div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+          <div class="soft-card p-5">
+            <h3 class="font-playfair font-bold text-xl text-bleuprofond mb-3">Formats possédés <span class="text-xs font-normal text-bleuprofond/50">(hors vendus)</span></h3>
+            <div class="space-y-2.5 mt-2">
+              ${topFormats.length ? topFormats.map(([name, cnt]) => `
+                <div class="flex items-center justify-between p-2.5 rounded-xl bg-vanille">
+                  <span class="font-medium text-sm">${name}</span>
+                  <span class="px-2.5 py-0.5 rounded-full bg-sauge/30 text-bleuprofond text-xs font-semibold">${cnt} livre${cnt>1?'s':''}</span>
+                </div>
+              `).join('') : '<p class="text-xs text-bleuprofond/60">Aucun format renseigné sur les livres possédés.</p>'}
+            </div>
+          </div>
+          <div class="soft-card p-5">
+            <h3 class="font-playfair font-bold text-xl text-bleuprofond mb-3">Maisons d'édition <span class="text-xs font-normal text-bleuprofond/50">(hors vendus)</span></h3>
+            <div class="space-y-2.5 mt-2">
+              ${topEditions.length ? topEditions.map(([name, cnt]) => `
+                <div class="flex items-center justify-between p-2.5 rounded-xl bg-vanille">
+                  <span class="font-medium text-sm">${name}</span>
+                  <span class="px-2.5 py-0.5 rounded-full bg-bleugris/35 text-bleuprofond text-xs font-semibold">${cnt} livre${cnt>1?'s':''}</span>
+                </div>
+              `).join('') : '<p class="text-xs text-bleuprofond/60">Aucune maison d’édition renseignée.</p>'}
+            </div>
           </div>
         </div>
 
@@ -1755,7 +1838,7 @@
     }
 
     /* =========================================================================
-10. PAGE PARAMÈTRES & SYNCHRONISATION BIDIRECTIONNELLE
+       10. PAGE PARAMÈTRES & SYNCHRONISATION BIDIRECTIONNELLE
     ========================================================================= */
     function renderSettings(container) {
       container.innerHTML = `
@@ -1914,7 +1997,7 @@
     }
 
     function exportCSV() {
-      const headers = ['id','titre','saga','tome','auteur','maison_edition','genre','statut','note','pages_totales','pages_lues','date_debut','date_fin','date_achat','prix_achat'];
+      const headers = ['id','titre','saga','tome','auteur','maison_edition','format','genre','statut','note','pages_totales','pages_lues','date_debut','date_fin','date_achat','prix_achat'];
       const rows = state.books.map(b => headers.map(h => `"${String(b[h] ?? '').replace(/"/g, '""')}"`).join(','));
       const blob = new Blob([[headers.join(','), ...rows].join('\n')], { type: 'text/csv;charset=utf-8;' });
       const a = document.createElement('a');
@@ -1953,7 +2036,7 @@
     }
 
     /* =========================================================================
-11. MODALE LIVRE (LECTURE SEULE + BOUTON CRAYON / AJOUT / ÉDITION)
+       11. MODALE LIVRE (LECTURE SEULE + BOUTON CRAYON / AJOUT / ÉDITION)
     ========================================================================= */
     let uploadedCoverBase64 = '';
 
@@ -2021,6 +2104,7 @@
         document.getElementById('f-couverture-url').value = b.couverture_url || '';
         document.getElementById('f-cover-preview').src = getCoverUrl(b);
         document.getElementById('f-statut').value = b.statut || 'non lu';
+        document.getElementById('f-format').value = b.format || '';
         document.getElementById('f-genre').value = b.genre || '';
         document.getElementById('f-note').value = b.note || 0;
         document.getElementById('f-pages-totales').value = b.pages_totales || 0;
@@ -2071,7 +2155,7 @@
         return;
       }
       const id = document.getElementById('f-id').value || ('b' + Date.now());
-      const coverUrl = uploadedCoverBase64 || document.getElementById('f-couverture-url').value.trim();
+      const coverUrl = uploadedCoverBase64 || normalizeCoverUrl(document.getElementById('f-couverture-url').value.trim());
       const bookObj = {
         id, titre, auteur,
         maison_edition: document.getElementById('f-edition').value.trim(),
@@ -2079,6 +2163,7 @@
         tome: document.getElementById('f-tome').value.trim(),
         couverture_url: coverUrl,
         statut: document.getElementById('f-statut').value,
+        format: document.getElementById('f-format').value.trim(),
         genre: document.getElementById('f-genre').value.trim(),
         note: Number(document.getElementById('f-note').value) || 0,
         pages_totales: Number(document.getElementById('f-pages-totales').value) || 0,
@@ -2131,7 +2216,8 @@
       document.getElementById(id).addEventListener('input', updateModalAutoCalcs);
     });
     document.getElementById('f-couverture-url').addEventListener('input', function() {
-      if (this.value.trim()) document.getElementById('f-cover-preview').src = this.value.trim();
+      const normalized = normalizeCoverUrl(this.value.trim());
+      if (normalized) document.getElementById('f-cover-preview').src = normalized;
     });
 
     // Listeners navigation
