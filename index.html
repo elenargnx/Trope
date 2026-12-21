@@ -220,6 +220,35 @@
 </head>
 <body class="bg-vanille text-bleuprofond min-h-screen antialiased">
 
+  <!-- ÉCRAN DE VERROUILLAGE PIN -->
+  <div id="pin-lock-screen" class="fixed inset-0 z-[200] bg-vanille flex items-center justify-center p-4">
+    <div class="bg-creamCard border border-bleugris/30 rounded-3xl shadow-2xl p-6 sm:p-8 w-full max-w-xs text-center space-y-5">
+      <div>
+        <h2 class="font-playfair font-bold text-2xl text-vieuxrose">Accès privé</h2>
+        <p class="font-cormorant italic text-base text-bleuprofond/70 mt-1">Entre ton code PIN pour charger ta bibliothèque</p>
+      </div>
+
+      <input
+        type="password"
+        id="pin-input"
+        inputmode="numeric"
+        placeholder="••••"
+        class="w-full text-center tracking-[0.5em] text-2xl font-playfair py-3 px-4 rounded-2xl border border-bleugris/40 bg-white focus:outline-none focus:ring-2 focus:ring-vieuxrose/40"
+        onkeydown="if(event.key==='Enter') unlockWithPin()"
+      />
+
+      <p id="pin-error" class="text-xs text-red-600 hidden"></p>
+
+      <button
+        id="pin-submit-btn"
+        onclick="unlockWithPin()"
+        class="w-full py-3 rounded-xl bg-vieuxrose hover:bg-vieuxroseDark text-vanille font-semibold text-sm shadow-sm transition"
+      >
+        Déverrouiller
+      </button>
+    </div>
+  </div>
+
   <!-- Toast de notification discret (sans alert()) -->
   <div id="toast-container" class="fixed top-4 right-4 z-[100] flex flex-col gap-2 pointer-events-none max-w-xs w-full"></div>
 
@@ -263,10 +292,14 @@
         </button>
       </nav>
 
-      <div class="p-4 border-t border-bleugris/20 space-y-3">
+      <div class="p-4 border-t border-bleugris/20 space-y-2.5">
         <button onclick="openBookModal()" class="w-full py-3 px-4 bg-vieuxrose hover:bg-vieuxroseDark text-vanille rounded-xl font-medium text-sm flex items-center justify-center gap-2 shadow-sm transition-all">
           <i data-lucide="plus" class="w-4 h-4"></i>
           Ajouter un livre
+        </button>
+        <button onclick="lockApp()" class="w-full py-2 px-4 border border-bleugris/35 text-bleuprofond/75 hover:bg-vanille rounded-xl font-medium text-xs flex items-center justify-center gap-1.5 transition-all">
+          <i data-lucide="lock" class="w-3.5 h-3.5"></i>
+          Verrouiller
         </button>
         <div id="sync-status-sidebar" class="text-[11px] text-bleuprofond/60 flex items-center justify-center gap-1.5 px-2">
           <span class="w-2 h-2 rounded-full bg-sauge"></span>
@@ -535,9 +568,12 @@
 
   <script>
     /* =========================================================================
-       1. URL APPS SCRIPT
+       1. URL APPS SCRIPT & CLÉS DE STOCKAGE
     ========================================================================= */
     const DEFAULT_SHEET_URL = 'https://script.google.com/macros/s/AKfycbxHP4p1pu6DrCqhBLT7CkXDnSBoB6UPUrL7NClQNuzjy0J2dIQY9fc1VRvPaTkAz4PgIQ/exec';
+    const STORAGE_KEY_BOOKS = 'rr_books_v1';
+    const STORAGE_KEY_SETTINGS = 'rr_settings_v1';
+    const STORAGE_KEY_PIN = 'rr_pin_v1';
 
     /* =========================================================================
        2. UTILITAIRES : COUVERTURES SVG GÉNÉRÉES, DATES, CALCULS
@@ -705,11 +741,8 @@
     ];
 
     /* =========================================================================
-       4. ÉTAT GLOBAL & PERSISTANCE LOCALSTORAGE
+       4. ÉTAT GLOBAL, PIN & PERSISTANCE LOCALSTORAGE
     ========================================================================= */
-    const STORAGE_KEY_BOOKS = 'rr_books_v1';
-    const STORAGE_KEY_SETTINGS = 'rr_settings_v1';
-
     let state = {
       currentPage: 'home',
       books: [],
@@ -770,23 +803,103 @@
       if (customText) {
         el.innerHTML = `<span class="w-2 h-2 rounded-full bg-vieuxrose animate-pulse"></span><span>${customText}</span>`;
       } else if (state.settings.sheetUrl) {
-        el.innerHTML = `<span class="w-2 h-2 rounded-full bg-sauge"></span><span>Google Sheets (auto)</span>`;
+        el.innerHTML = `<span class="w-2 h-2 rounded-full bg-sauge"></span><span>Google Sheets (protégé)</span>`;
       } else {
         el.innerHTML = `<span class="w-2 h-2 rounded-full bg-bleugris"></span><span>Mode local (démo)</span>`;
       }
     }
 
+    function getSavedPin() {
+      return localStorage.getItem(STORAGE_KEY_PIN) || '';
+    }
+
+    async function unlockWithPin(savedPin = null) {
+      const input = document.getElementById('pin-input');
+      const errEl = document.getElementById('pin-error');
+      const btn = document.getElementById('pin-submit-btn');
+      const lockScreen = document.getElementById('pin-lock-screen');
+
+      const pin = (savedPin !== null ? savedPin : input.value).trim();
+      if (!pin) {
+        errEl.textContent = 'Merci de saisir ton code PIN.';
+        errEl.classList.remove('hidden');
+        return;
+      }
+
+      errEl.classList.add('hidden');
+      btn.disabled = true;
+      btn.textContent = 'Vérification...';
+
+      const url = (state.settings.sheetUrl || DEFAULT_SHEET_URL).trim();
+      if (!url) {
+        lockScreen.classList.add('hidden');
+        btn.disabled = false;
+        btn.textContent = 'Déverrouiller';
+        return;
+      }
+
+      try {
+        const sep = url.includes('?') ? '&' : '?';
+        const res = await fetch(`${url}${sep}pin=${encodeURIComponent(pin)}&action=get&t=${Date.now()}`);
+        const data = await res.json();
+
+        if (data.status === 'unauthorized') {
+          localStorage.removeItem(STORAGE_KEY_PIN);
+          errEl.textContent = 'Code PIN incorrect.';
+          errEl.classList.remove('hidden');
+          lockScreen.classList.remove('hidden');
+          input.value = '';
+        } else if (data.status === 'ok' && Array.isArray(data.books)) {
+          localStorage.setItem(STORAGE_KEY_PIN, pin);
+          state.books = data.books;
+          state.settings.lastSync = new Date().toISOString();
+          saveState();
+          lockScreen.classList.add('hidden');
+          renderPage();
+          if (savedPin === null) showToast('Bibliothèque déverrouillée !');
+        } else {
+          errEl.textContent = data.message || 'Erreur lors de la vérification.';
+          errEl.classList.remove('hidden');
+        }
+      } catch (e) {
+        errEl.textContent = 'Impossible de joindre le Google Sheet.';
+        errEl.classList.remove('hidden');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Déverrouiller';
+      }
+    }
+
+    function lockApp(errorMsg = '') {
+      localStorage.removeItem(STORAGE_KEY_PIN);
+      const input = document.getElementById('pin-input');
+      const errEl = document.getElementById('pin-error');
+      input.value = '';
+      if (errorMsg) {
+        errEl.textContent = errorMsg;
+        errEl.classList.remove('hidden');
+      } else {
+        errEl.classList.add('hidden');
+      }
+      document.getElementById('pin-lock-screen').classList.remove('hidden');
+    }
+
     async function autoPushToSheet() {
       const url = (state.settings.sheetUrl || DEFAULT_SHEET_URL).trim();
-      if (!url) return;
+      const pin = getSavedPin();
+      if (!url || !pin) return;
       updateSyncStatusUI('Synchro en cours...');
       try {
         const res = await fetch(url, {
           method: 'POST',
           headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-          body: JSON.stringify({ action: 'sync', books: state.books })
+          body: JSON.stringify({ action: 'sync', pin: pin, books: state.books })
         });
         const data = await res.json();
+        if (data.status === 'unauthorized') {
+          lockApp('Session expirée : code PIN requis.');
+          return;
+        }
         if (data.status === 'ok') {
           state.settings.lastSync = new Date().toISOString();
           saveState();
@@ -798,11 +911,17 @@
 
     async function autoPullFromSheet() {
       const url = (state.settings.sheetUrl || DEFAULT_SHEET_URL).trim();
-      if (!url) return;
+      const pin = getSavedPin();
+      if (!url || !pin) return;
       updateSyncStatusUI('Mise à jour...');
       try {
-        const res = await fetch(url + (url.includes('?') ? '&' : '?') + 'action=get&t=' + Date.now());
+        const sep = url.includes('?') ? '&' : '?';
+        const res = await fetch(`${url}${sep}pin=${encodeURIComponent(pin)}&action=get&t=${Date.now()}`);
         const data = await res.json();
+        if (data.status === 'unauthorized') {
+          lockApp('Code PIN incorrect.');
+          return;
+        }
         if (data.status === 'ok' && Array.isArray(data.books)) {
           state.books = data.books;
           state.settings.lastSync = new Date().toISOString();
@@ -1501,7 +1620,6 @@
        9. PAGE STATISTIQUES
     ========================================================================= */
     function renderStats(container) {
-      const year = 2026;
       const readAll = state.books.filter(isBookRead);
       const read2026 = readAll.filter(b => b.date_fin.startsWith('2026'));
       const read2025 = readAll.filter(b => b.date_fin.startsWith('2025'));
@@ -1663,12 +1781,17 @@
                 <input type="number" id="set-vitesse" value="${state.settings.vitesseLecture}" min="5" class="w-full px-3.5 py-2.5 rounded-xl border border-bleugris/40 bg-white text-sm" />
               </div>
             </div>
-            <button onclick="saveSettings()" class="px-5 py-2.5 rounded-xl bg-vieuxrose hover:bg-vieuxroseDark text-vanille text-sm font-semibold transition">Enregistrer les préférences</button>
+            <div class="flex flex-wrap gap-2">
+              <button onclick="saveSettings()" class="px-5 py-2.5 rounded-xl bg-vieuxrose hover:bg-vieuxroseDark text-vanille text-sm font-semibold transition">Enregistrer les préférences</button>
+              <button onclick="lockApp()" class="px-4 py-2.5 rounded-xl border border-bleugris/40 text-bleuprofond text-sm font-semibold hover:bg-vanille transition flex items-center gap-1.5">
+                <i data-lucide="lock" class="w-4 h-4"></i> Verrouiller
+              </button>
+            </div>
           </div>
 
           <div class="soft-card p-6 space-y-4">
             <h3 class="font-playfair font-bold text-xl text-vieuxrose">Synchronisation Google Sheets / Drive</h3>
-            <p class="text-xs text-bleuprofond/70">La synchronisation est désormais <strong>automatique</strong> au chargement et à chaque modification. Vous pouvez aussi forcer une synchro manuelle ci-dessous.</p>
+            <p class="text-xs text-bleuprofond/70">La synchronisation est <strong>automatique</strong> et protégée par ton code PIN. Tu peux aussi forcer une synchro manuelle ci-dessous.</p>
             <div>
               <label class="block text-xs font-semibold text-bleuprofond/80 mb-1">URL Apps Script Web App</label>
               <input type="url" id="set-sheet-url" value="${state.settings.sheetUrl || ''}" placeholder="https://script.google.com/macros/s/.../exec" class="w-full px-3.5 py-2.5 rounded-xl border border-bleugris/40 bg-white text-sm" />
@@ -1710,16 +1833,26 @@
 
     async function pullFromGoogleSheets() {
       const url = document.getElementById('set-sheet-url').value.trim();
+      const pin = getSavedPin();
       state.settings.sheetUrl = url;
       saveState();
       if (!url) {
         showToast("Veuillez saisir l'URL de votre Web App Google Apps Script.", "info");
         return;
       }
+      if (!pin) {
+        lockApp('Merci de saisir ton code PIN.');
+        return;
+      }
       showToast("Chargement depuis Google Sheets...", "info");
       try {
-        const res = await fetch(url + (url.includes('?') ? '&' : '?') + 'action=get&t=' + Date.now());
+        const sep = url.includes('?') ? '&' : '?';
+        const res = await fetch(`${url}${sep}pin=${encodeURIComponent(pin)}&action=get&t=${Date.now()}`);
         const data = await res.json();
+        if (data.status === 'unauthorized') {
+          lockApp('Code PIN incorrect.');
+          return;
+        }
         if (data.status === 'ok' && Array.isArray(data.books)) {
           state.books = data.books;
           state.settings.lastSync = new Date().toISOString();
@@ -1736,10 +1869,15 @@
 
     async function syncWithGoogleSheets() {
       const url = document.getElementById('set-sheet-url').value.trim();
+      const pin = getSavedPin();
       state.settings.sheetUrl = url;
       saveState();
       if (!url) {
         showToast("Veuillez saisir l'URL de votre Web App Google Apps Script.", "info");
+        return;
+      }
+      if (!pin) {
+        lockApp('Merci de saisir ton code PIN.');
         return;
       }
       showToast("Envoi vers Google Sheets...", "info");
@@ -1747,9 +1885,13 @@
         const res = await fetch(url, {
           method: 'POST',
           headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-          body: JSON.stringify({ action: 'sync', books: state.books })
+          body: JSON.stringify({ action: 'sync', pin: pin, books: state.books })
         });
         const data = await res.json();
+        if (data.status === 'unauthorized') {
+          lockApp('Code PIN incorrect.');
+          return;
+        }
         if (data.status === 'ok') {
           state.settings.lastSync = new Date().toISOString();
           saveState();
@@ -1997,11 +2139,14 @@
       btn.addEventListener('click', () => navigate(btn.dataset.nav));
     });
 
-    // Initialisation + synchronisation automatique au démarrage
+    // Initialisation + vérification automatique du PIN mémorisé
     loadState();
     updateSyncStatusUI();
     navigate('home');
-    autoPullFromSheet();
+    const storedPin = getSavedPin();
+    if (storedPin) {
+      unlockWithPin(storedPin);
+    }
   </script>
 
   <!-- Enregistrement du Service Worker (PWA) -->
