@@ -1425,7 +1425,7 @@
     }
 
     /* =========================================================================
-8. PAGE CALENDRIER & STATS D'ACHATS
+8. PAGE CALENDRIER & STATS D'ACHATS (BARRES CONTINUES - LIVRES TERMINÉS)
     ========================================================================= */
     const MONTHS_FR = ['Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin', 'Juillet', 'Août', 'Septembre', 'Octobre', 'Novembre', 'Décembre'];
 
@@ -1443,13 +1443,19 @@
       const spendMonth = boughtMonth.reduce((s, b) => s + (Number(b.prix_achat) || 0), 0);
       const avgPrice = boughtYear.length ? spendYear / boughtYear.length : 0;
 
+      // Filtrage strict : uniquement les livres terminés avec dates de début et fin
+      const finishedBooks = state.books.filter(b =>
+        (b.statut || '').trim().toLowerCase() === 'terminé' &&
+        b.date_debut &&
+        b.date_fin
+      );
+
       let calGridHtml = '';
       if (viewMode === 'mensuel') {
         const firstDay = new Date(year, month, 1);
         const startDay = (firstDay.getDay() + 6) % 7; // Lundi = 0
         const daysInMonth = new Date(year, month + 1, 0).getDate();
 
-        // Construction des semaines (tableau de 7 cellules par semaine)
         const cells = [];
         for (let i = 0; i < startDay; i++) cells.push(null);
         for (let d = 1; d <= daysInMonth; d++) cells.push(d);
@@ -1460,22 +1466,18 @@
           weeks.push(cells.slice(i, i + 7));
         }
 
-        const monthStartStr = toDateStr(year, month, 1);
-        const monthEndStr = toDateStr(year, month, daysInMonth);
-
         const weeksHtml = weeks.map(week => {
           const validDays = week.filter(d => d !== null);
           const weekStartStr = toDateStr(year, month, validDays[0]);
           const weekEndStr = toDateStr(year, month, validDays[validDays.length - 1]);
 
-          // Événements de la semaine (une barre continue par livre sur sa plage de dates)
           const events = [];
 
+          // Uniquement les livres terminés en barres continues
           if (filterMode === 'lectures' || filterMode === 'lesdeux') {
-            state.books.forEach(b => {
-              if (!b.date_debut && !b.date_fin) return;
-              const bStart = b.date_debut || b.date_fin;
-              const bEnd = b.date_fin || b.date_debut;
+            finishedBooks.forEach(b => {
+              const bStart = b.date_debut;
+              const bEnd = b.date_fin;
               if (bEnd < weekStartStr || bStart > weekEndStr) return;
 
               const effStart = bStart < weekStartStr ? weekStartStr : bStart;
@@ -1531,13 +1533,11 @@
           const dayHeaderHtml = week.map(d => {
             if (d === null) return `<div class="h-6 rounded-t-xl bg-vanille/40"></div>`;
             const dateStr = toDateStr(year, month, d);
-            const hasEvents = state.books.some(b => {
-              const rMatch = (filterMode === 'lectures' || filterMode === 'lesdeux') &&
-                (b.date_debut || b.date_fin) &&
-                dateStr >= (b.date_debut || b.date_fin) && dateStr <= (b.date_fin || b.date_debut);
-              const bMatch = (filterMode === 'achats' || filterMode === 'lesdeux') && b.date_achat === dateStr;
-              return rMatch || bMatch;
-            });
+            const hasEvents =
+              ((filterMode === 'lectures' || filterMode === 'lesdeux') &&
+                finishedBooks.some(b => dateStr >= b.date_debut && dateStr <= b.date_fin)) ||
+              ((filterMode === 'achats' || filterMode === 'lesdeux') &&
+                state.books.some(b => b.date_achat === dateStr));
             return `
               <div onclick="openDayModal('${dateStr}')" class="h-6 px-1.5 pt-1 text-[11px] font-semibold text-bleuprofond/70 ${hasEvents ? 'cursor-pointer hover:text-vieuxrose' : ''}">
                 ${d}
@@ -1547,23 +1547,23 @@
 
           const barsHtml = events.map(ev => {
             const bgClass = ev.type === 'read' ? 'bg-sauge/30 hover:bg-sauge/45' : 'bg-bleugris/35 hover:bg-bleugris/50';
-            const roundLeft = ev.isContinuedLeft ? 'rounded-l-none' : 'rounded-l';
-            const roundRight = ev.isContinuedRight ? 'rounded-r-none' : 'rounded-r';
+            const roundLeft = ev.isContinuedLeft ? 'rounded-l-none' : 'rounded-l-lg';
+            const roundRight = ev.isContinuedRight ? 'rounded-r-none' : 'rounded-r-lg';
             return `
               <button
                 type="button"
                 onclick="openBookModal('${ev.book.id}')"
                 style="grid-column: ${ev.startCol + 1} / ${ev.endCol + 2}; grid-row: ${ev.lane + 1};"
-                class="flex items-center gap-1 px-1.5 py-0.5 ${roundLeft} ${roundRight} text-[10px] font-semibold ${bgClass} text-bleuprofond truncate max-w-full text-left transition cursor-pointer"
-                title="${ev.book.titre}"
+                class="flex items-center gap-1.5 px-1.5 py-0.5 ${roundLeft} ${roundRight} text-[10px] font-semibold ${bgClass} text-bleuprofond truncate max-w-full text-left transition cursor-pointer"
+                title="${ev.book.titre} (${ev.book.date_debut} → ${ev.book.date_fin})"
               >
-                <img src="${getCoverUrl(ev.book)}" alt="" class="w-3.5 h-5 object-cover rounded-[2px] shrink-0" />
+                <img src="${getCoverUrl(ev.book)}" alt="" class="w-3.5 h-5 object-cover rounded-[2px] shrink-0" onerror="this.style.display='none'" />
                 <span class="truncate">${ev.book.titre}</span>
               </button>
             `;
           }).join('');
 
-          const minH = Math.max(60, lanes.length * 26 + 12);
+          const minH = Math.max(64, lanes.length * 26 + 14);
 
           return `
             <div class="relative rounded-xl border border-bleugris/20 bg-creamCard/70 overflow-hidden">
@@ -1591,7 +1591,7 @@
       } else {
         const monthsCards = MONTHS_FR.map((mName, idx) => {
           const pref = `${year}-${String(idx + 1).padStart(2, '0')}`;
-          const readCount = state.books.filter(b => isBookRead(b) && b.date_fin.startsWith(pref)).length;
+          const readCount = finishedBooks.filter(b => b.date_fin.startsWith(pref)).length;
           const buyCount = state.books.filter(b => b.date_achat && b.date_achat.startsWith(pref)).length;
           return `
             <div onclick="state.calendar.month=${idx}; state.calendar.viewMode='mensuel'; renderPage();" class="p-4 rounded-2xl bg-vanille/70 border border-bleugris/30 hover:border-vieuxrose cursor-pointer transition">
@@ -1617,7 +1617,7 @@
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
           <div>
             <h2 class="font-playfair font-bold text-3xl text-bleuprofond">Calendrier</h2>
-            <p class="font-cormorant italic text-lg text-bleuprofond/70">Suivez vos lectures et vos achats au fil des jours</p>
+            <p class="font-cormorant italic text-lg text-bleuprofond/70">Suivez vos lectures terminées et vos achats au fil des jours</p>
           </div>
           <div class="flex flex-wrap gap-2">
             <div class="flex bg-creamCard border border-bleugris/35 p-1 rounded-xl">
@@ -1700,10 +1700,9 @@
 
     function openDayModal(dateStr) {
       const read = state.books.filter(b => {
-        if (!b.date_debut && !b.date_fin) return false;
-        const s = b.date_debut || b.date_fin;
-        const e = b.date_fin || b.date_debut;
-        return dateStr >= s && dateStr <= e;
+        if ((b.statut || '').trim().toLowerCase() !== 'terminé') return false;
+        if (!b.date_debut || !b.date_fin) return false;
+        return dateStr >= b.date_debut && dateStr <= b.date_fin;
       });
       const bought = state.books.filter(b => b.date_achat === dateStr);
       if (read.length === 0 && bought.length === 0) return;
@@ -1712,7 +1711,7 @@
       const body = document.getElementById('day-modal-body');
       let html = '';
       if (read.length) {
-        html += `<p class="text-xs font-semibold uppercase tracking-wider text-saugeDark">Lectures</p>` +
+        html += `<p class="text-xs font-semibold uppercase tracking-wider text-saugeDark">Lectures terminées</p>` +
           read.map(b => `<div onclick="closeDayModal(); openBookModal('${b.id}')" class="p-3 rounded-xl bg-vanille flex items-center gap-3 cursor-pointer hover:bg-poudre/30">
             <img src="${getCoverUrl(b)}" class="book-cover w-10" />
             <div><p class="font-semibold text-sm">${b.titre}</p><p class="text-xs text-bleuprofond/65">${b.date_debut === dateStr ? 'Début' : (b.date_fin === dateStr ? 'Fin' : 'En lecture')}</p></div>
