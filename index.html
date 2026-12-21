@@ -77,7 +77,7 @@
       margin: 0;
       padding: 0;
       height: 100%;
-      overflow: hidden;
+      overflow-x: clip;
     }
 
     /* Zone de défilement interne */
@@ -568,7 +568,7 @@
 
   <script>
     /* =========================================================================
-       1. URL APPS SCRIPT & CLÉS DE STOCKAGE
+1. URL APPS SCRIPT & CLÉS DE STOCKAGE
     ========================================================================= */
     const DEFAULT_SHEET_URL = 'https://script.google.com/macros/s/AKfycbxHP4p1pu6DrCqhBLT7CkXDnSBoB6UPUrL7NClQNuzjy0J2dIQY9fc1VRvPaTkAz4PgIQ/exec';
     const STORAGE_KEY_BOOKS = 'rr_books_v1';
@@ -576,7 +576,7 @@
     const STORAGE_KEY_PIN = 'rr_pin_v1';
 
     /* =========================================================================
-       2. UTILITAIRES : COUVERTURES SVG GÉNÉRÉES, DATES, CALCULS
+2. UTILITAIRES : COUVERTURES SVG GÉNÉRÉES, DATES, CALCULS
     ========================================================================= */
     const COVER_PALETTES = [
       ['#B46A72', '#FFF7E6'], ['#2D3A47', '#F7C8D3'], ['#A8B58A', '#2D3A47'],
@@ -717,7 +717,7 @@
     }
 
     /* =========================================================================
-       3. JEU DE DONNÉES D'EXEMPLE RÉALISTE (18 LIVRES)
+3. JEU DE DONNÉES D'EXEMPLE RÉALISTE (18 LIVRES)
     ========================================================================= */
     const DEFAULT_BOOKS = [
       { id: 'b1', titre: 'Dream Harbor - 2 La librairie du Cinnamon Roll', saga: 'Dream Harbor', tome: '2', auteur: 'Laurie Gilmore', maison_edition: 'Hugo Roman', genre: 'Romance, Feel-good', couverture_url: '', resume: 'Une librairie cosy, des indices mystérieux laissés entre les pages et une romance automnale irrésistible.', statut: 'en cours', note: 0, avis: '', pages_totales: 361, pages_lues: 108, date_debut: '2026-11-25', date_fin: '', date_achat: '2026-11-10', prix_achat: 17.50 },
@@ -741,7 +741,7 @@
     ];
 
     /* =========================================================================
-       4. ÉTAT GLOBAL, PIN & PERSISTANCE LOCALSTORAGE
+4. ÉTAT GLOBAL, PIN & PERSISTANCE LOCALSTORAGE
     ========================================================================= */
     let state = {
       currentPage: 'home',
@@ -934,7 +934,7 @@
     }
 
     /* =========================================================================
-       5. NAVIGATION
+5. NAVIGATION
     ========================================================================= */
     function navigate(page) {
       state.currentPage = page;
@@ -977,7 +977,7 @@
     }
 
     /* =========================================================================
-       6. PAGE ACCUEIL (DASHBOARD)
+6. PAGE ACCUEIL (DASHBOARD)
     ========================================================================= */
     function renderHome(container) {
       const currentYear = 2026;
@@ -1220,7 +1220,7 @@
     }
 
     /* =========================================================================
-       7. PAGE BIBLIOTHÈQUE
+7. PAGE BIBLIOTHÈQUE
     ========================================================================= */
     function getFilteredBooks() {
       const q = state.library.search.toLowerCase().trim();
@@ -1420,7 +1420,7 @@
     }
 
     /* =========================================================================
-       8. PAGE CALENDRIER & STATS D'ACHATS
+8. PAGE CALENDRIER & STATS D'ACHATS
     ========================================================================= */
     const MONTHS_FR = ['Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin', 'Juillet', 'Août', 'Septembre', 'Octobre', 'Novembre', 'Décembre'];
 
@@ -1617,7 +1617,7 @@
     }
 
     /* =========================================================================
-       9. PAGE STATISTIQUES
+9. PAGE STATISTIQUES
     ========================================================================= */
     function renderStats(container) {
       const readAll = state.books.filter(isBookRead);
@@ -1755,7 +1755,7 @@
     }
 
     /* =========================================================================
-       10. PAGE PARAMÈTRES & SYNCHRONISATION BIDIRECTIONNELLE
+10. PAGE PARAMÈTRES & SYNCHRONISATION BIDIRECTIONNELLE
     ========================================================================= */
     function renderSettings(container) {
       container.innerHTML = `
@@ -1953,7 +1953,7 @@
     }
 
     /* =========================================================================
-       11. MODALE LIVRE (LECTURE SEULE + BOUTON CRAYON / AJOUT / ÉDITION)
+11. MODALE LIVRE (LECTURE SEULE + BOUTON CRAYON / AJOUT / ÉDITION)
     ========================================================================= */
     let uploadedCoverBase64 = '';
 
