@@ -619,8 +619,13 @@
     }
 
     function getCoverUrl(book) {
-      if (book.couverture_url && book.couverture_url.trim() !== '') return book.couverture_url;
-      return generateCoverSVG(book.titre, book.auteur, book.id ? book.id.length : 1);
+      let url = (book.couverture_url || '').trim();
+      if (!url) return generateCoverSVG(book.titre, book.auteur, book.id ? book.id.length : 1);
+      const driveMatch = url.match(/\/d\/([a-zA-Z0-9_-]+)/) || url.match(/[?&]id=([a-zA-Z0-9_-]+)/);
+      if (url.includes('drive.google.com') && driveMatch && driveMatch[1]) {
+        return `https://drive.google.com/thumbnail?id=${driveMatch[1]}&sz=w800`;
+      }
+      return url;
     }
 
     function isBookRead(book) {
@@ -1424,6 +1429,10 @@
     ========================================================================= */
     const MONTHS_FR = ['Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin', 'Juillet', 'Août', 'Septembre', 'Octobre', 'Novembre', 'Décembre'];
 
+    function toDateStr(year, monthIdx, day) {
+      return `${year}-${String(monthIdx + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    }
+
     function renderCalendar(container) {
       const { year, month, viewMode, filterMode } = state.calendar;
 
@@ -1437,29 +1446,136 @@
       let calGridHtml = '';
       if (viewMode === 'mensuel') {
         const firstDay = new Date(year, month, 1);
-        const startDay = (firstDay.getDay() + 6) % 7;
+        const startDay = (firstDay.getDay() + 6) % 7; // Lundi = 0
         const daysInMonth = new Date(year, month + 1, 0).getDate();
 
-        const dayCells = [];
-        for (let i = 0; i < startDay; i++) dayCells.push(`<div class="h-20 sm:h-24 rounded-xl bg-vanille/40"></div>`);
-        for (let d = 1; d <= daysInMonth; d++) {
-          const dateStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-          const readOnDay = (filterMode === 'lectures' || filterMode === 'lesdeux')
-            ? state.books.filter(b => (b.date_debut === dateStr || b.date_fin === dateStr)) : [];
-          const boughtOnDay = (filterMode === 'achats' || filterMode === 'lesdeux')
-            ? state.books.filter(b => b.date_achat === dateStr) : [];
+        // Construction des semaines (tableau de 7 cellules par semaine)
+        const cells = [];
+        for (let i = 0; i < startDay; i++) cells.push(null);
+        for (let d = 1; d <= daysInMonth; d++) cells.push(d);
+        while (cells.length % 7 !== 0) cells.push(null);
 
-          const hasItems = readOnDay.length > 0 || boughtOnDay.length > 0;
-          dayCells.push(`
-            <div onclick="openDayModal('${dateStr}')" class="h-20 sm:h-24 p-1.5 rounded-xl border ${hasItems ? 'border-vieuxrose/40 bg-white cursor-pointer hover:shadow-sm' : 'border-bleugris/20 bg-creamCard/70'} flex flex-col overflow-hidden transition">
-              <span class="text-[11px] font-semibold text-bleuprofond/70">${d}</span>
-              <div class="flex flex-col gap-1 mt-1 overflow-hidden">
-                ${readOnDay.slice(0, 2).map(b => `<span class="flex items-center gap-1 px-1 py-0.5 rounded text-[9px] font-semibold bg-sauge/30 text-bleuprofond truncate max-w-full" title="${b.titre}"><img src="${getCoverUrl(b)}" alt="" class="w-3 h-4 object-cover rounded-[2px] shrink-0" /><span class="truncate">${b.titre}</span></span>`).join('')}
-                ${boughtOnDay.slice(0, 2).map(b => `<span class="flex items-center gap-1 px-1 py-0.5 rounded text-[9px] font-semibold bg-bleugris/35 text-bleuprofond truncate max-w-full" title="${b.titre}"><img src="${getCoverUrl(b)}" alt="" class="w-3 h-4 object-cover rounded-[2px] shrink-0" /><span class="truncate">${b.titre}</span></span>`).join('')}
+        const weeks = [];
+        for (let i = 0; i < cells.length; i += 7) {
+          weeks.push(cells.slice(i, i + 7));
+        }
+
+        const monthStartStr = toDateStr(year, month, 1);
+        const monthEndStr = toDateStr(year, month, daysInMonth);
+
+        const weeksHtml = weeks.map(week => {
+          const validDays = week.filter(d => d !== null);
+          const weekStartStr = toDateStr(year, month, validDays[0]);
+          const weekEndStr = toDateStr(year, month, validDays[validDays.length - 1]);
+
+          // Événements de la semaine (une barre continue par livre sur sa plage de dates)
+          const events = [];
+
+          if (filterMode === 'lectures' || filterMode === 'lesdeux') {
+            state.books.forEach(b => {
+              if (!b.date_debut && !b.date_fin) return;
+              const bStart = b.date_debut || b.date_fin;
+              const bEnd = b.date_fin || b.date_debut;
+              if (bEnd < weekStartStr || bStart > weekEndStr) return;
+
+              const effStart = bStart < weekStartStr ? weekStartStr : bStart;
+              const effEnd = bEnd > weekEndStr ? weekEndStr : bEnd;
+              const startDayNum = parseInt(effStart.slice(8, 10), 10);
+              const endDayNum = parseInt(effEnd.slice(8, 10), 10);
+              const startCol = week.indexOf(startDayNum);
+              const endCol = week.indexOf(endDayNum);
+              if (startCol === -1 || endCol === -1) return;
+
+              events.push({
+                book: b,
+                type: 'read',
+                startCol,
+                endCol,
+                isContinuedLeft: bStart < weekStartStr,
+                isContinuedRight: bEnd > weekEndStr
+              });
+            });
+          }
+
+          if (filterMode === 'achats' || filterMode === 'lesdeux') {
+            state.books.forEach(b => {
+              if (!b.date_achat) return;
+              if (b.date_achat < weekStartStr || b.date_achat > weekEndStr) return;
+              const dayNum = parseInt(b.date_achat.slice(8, 10), 10);
+              const col = week.indexOf(dayNum);
+              if (col === -1) return;
+              events.push({
+                book: b,
+                type: 'buy',
+                startCol: col,
+                endCol: col,
+                isContinuedLeft: false,
+                isContinuedRight: false
+              });
+            });
+          }
+
+          // Placement en lignes (lanes) pour éviter tout chevauchement
+          events.sort((a, b) => a.startCol - b.startCol || (b.endCol - b.startCol) - (a.endCol - a.startCol));
+          const lanes = [];
+          events.forEach(ev => {
+            let laneIdx = lanes.findIndex(lane => lane[lane.length - 1].endCol < ev.startCol);
+            if (laneIdx === -1) {
+              laneIdx = lanes.length;
+              lanes.push([]);
+            }
+            ev.lane = laneIdx;
+            lanes[laneIdx].push(ev);
+          });
+
+          const dayHeaderHtml = week.map(d => {
+            if (d === null) return `<div class="h-6 rounded-t-xl bg-vanille/40"></div>`;
+            const dateStr = toDateStr(year, month, d);
+            const hasEvents = state.books.some(b => {
+              const rMatch = (filterMode === 'lectures' || filterMode === 'lesdeux') &&
+                (b.date_debut || b.date_fin) &&
+                dateStr >= (b.date_debut || b.date_fin) && dateStr <= (b.date_fin || b.date_debut);
+              const bMatch = (filterMode === 'achats' || filterMode === 'lesdeux') && b.date_achat === dateStr;
+              return rMatch || bMatch;
+            });
+            return `
+              <div onclick="openDayModal('${dateStr}')" class="h-6 px-1.5 pt-1 text-[11px] font-semibold text-bleuprofond/70 ${hasEvents ? 'cursor-pointer hover:text-vieuxrose' : ''}">
+                ${d}
+              </div>
+            `;
+          }).join('');
+
+          const barsHtml = events.map(ev => {
+            const bgClass = ev.type === 'read' ? 'bg-sauge/30 hover:bg-sauge/45' : 'bg-bleugris/35 hover:bg-bleugris/50';
+            const roundLeft = ev.isContinuedLeft ? 'rounded-l-none' : 'rounded-l';
+            const roundRight = ev.isContinuedRight ? 'rounded-r-none' : 'rounded-r';
+            return `
+              <button
+                type="button"
+                onclick="openBookModal('${ev.book.id}')"
+                style="grid-column: ${ev.startCol + 1} / ${ev.endCol + 2}; grid-row: ${ev.lane + 1};"
+                class="flex items-center gap-1 px-1.5 py-0.5 ${roundLeft} ${roundRight} text-[10px] font-semibold ${bgClass} text-bleuprofond truncate max-w-full text-left transition cursor-pointer"
+                title="${ev.book.titre}"
+              >
+                <img src="${getCoverUrl(ev.book)}" alt="" class="w-3.5 h-5 object-cover rounded-[2px] shrink-0" />
+                <span class="truncate">${ev.book.titre}</span>
+              </button>
+            `;
+          }).join('');
+
+          const minH = Math.max(60, lanes.length * 26 + 12);
+
+          return `
+            <div class="relative rounded-xl border border-bleugris/20 bg-creamCard/70 overflow-hidden">
+              <div class="grid grid-cols-7 divide-x divide-bleugris/15">
+                ${dayHeaderHtml}
+              </div>
+              <div class="grid grid-cols-7 gap-y-1 gap-x-1 px-1 pb-1.5" style="min-height: ${minH}px;">
+                ${barsHtml}
               </div>
             </div>
-          `);
-        }
+          `;
+        }).join('');
 
         calGridHtml = `
           <div class="flex items-center justify-between mb-4">
@@ -1470,7 +1586,7 @@
           <div class="grid grid-cols-7 gap-1.5 text-center text-[10px] font-semibold uppercase tracking-wider text-bleuprofond/60 mb-1.5">
             <div>Lun</div><div>Mar</div><div>Mer</div><div>Jeu</div><div>Ven</div><div>Sam</div><div>Dim</div>
           </div>
-          <div class="grid grid-cols-7 gap-1.5">${dayCells.join('')}</div>
+          <div class="space-y-1.5">${weeksHtml}</div>
         `;
       } else {
         const monthsCards = MONTHS_FR.map((mName, idx) => {
@@ -1583,7 +1699,12 @@
     }
 
     function openDayModal(dateStr) {
-      const read = state.books.filter(b => b.date_debut === dateStr || b.date_fin === dateStr);
+      const read = state.books.filter(b => {
+        if (!b.date_debut && !b.date_fin) return false;
+        const s = b.date_debut || b.date_fin;
+        const e = b.date_fin || b.date_debut;
+        return dateStr >= s && dateStr <= e;
+      });
       const bought = state.books.filter(b => b.date_achat === dateStr);
       if (read.length === 0 && bought.length === 0) return;
 
@@ -1594,7 +1715,7 @@
         html += `<p class="text-xs font-semibold uppercase tracking-wider text-saugeDark">Lectures</p>` +
           read.map(b => `<div onclick="closeDayModal(); openBookModal('${b.id}')" class="p-3 rounded-xl bg-vanille flex items-center gap-3 cursor-pointer hover:bg-poudre/30">
             <img src="${getCoverUrl(b)}" class="book-cover w-10" />
-            <div><p class="font-semibold text-sm">${b.titre}</p><p class="text-xs text-bleuprofond/65">${b.date_debut===dateStr?'Début':''}${b.date_fin===dateStr?' Fin':''}</p></div>
+            <div><p class="font-semibold text-sm">${b.titre}</p><p class="text-xs text-bleuprofond/65">${b.date_debut === dateStr ? 'Début' : (b.date_fin === dateStr ? 'Fin' : 'En lecture')}</p></div>
           </div>`).join('');
       }
       if (bought.length) {
