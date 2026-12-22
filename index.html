@@ -53,10 +53,11 @@
     };
   </script>
 
-  <!-- Chart.js, Lucide Icons & Scanner Code-barres -->
+  <!-- Chart.js, Lucide Icons, Scanner Code-barres & Capture PNG -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script src="https://unpkg.com/lucide@0.344.0/dist/umd/lucide.min.js"></script>
   <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
+  <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
 
   <style>
     :root {
@@ -118,9 +119,9 @@
 
     .mobile-bottom-bar {
       position: fixed;
-      left: 0.75rem;
-      right: 0.75rem;
-      bottom: calc(env(safe-area-inset-bottom, 0px) + 14px);
+      left: 0.5rem;
+      right: 0.5rem;
+      bottom: calc(env(safe-area-inset-bottom, 0px) + 12px);
       border-radius: 1.25rem;
       z-index: 45;
       box-shadow: 0 10px 30px -5px rgba(45, 58, 71, 0.18);
@@ -270,6 +271,10 @@
           <i data-lucide="library" class="w-5 h-5"></i>
           <span>Bibliothèque</span>
         </button>
+        <button data-nav="challenges" class="nav-btn w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-medium transition-all">
+          <i data-lucide="trophy" class="w-5 h-5"></i>
+          <span>Challenges</span>
+        </button>
         <button data-nav="calendar" class="nav-btn w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-medium transition-all">
           <i data-lucide="calendar-days" class="w-5 h-5"></i>
           <span>Calendrier</span>
@@ -330,24 +335,28 @@
 
   <!-- BOTTOM NAVIGATION BAR FLOTTANTE (Mobile) -->
   <nav class="md:hidden mobile-bottom-bar bg-creamCard/95 backdrop-blur-md border border-bleugris/30">
-    <div class="grid grid-cols-5 h-16" id="mobile-nav">
-      <button data-nav="home" class="nav-btn-mobile flex flex-col items-center justify-center gap-1 text-[10px] font-medium transition-colors">
+    <div class="grid grid-cols-6 h-16" id="mobile-nav">
+      <button data-nav="home" class="nav-btn-mobile flex flex-col items-center justify-center gap-1 text-[9px] font-medium transition-colors">
         <i data-lucide="home" class="w-5 h-5"></i>
         <span>Accueil</span>
       </button>
-      <button data-nav="library" class="nav-btn-mobile flex flex-col items-center justify-center gap-1 text-[10px] font-medium transition-colors">
+      <button data-nav="library" class="nav-btn-mobile flex flex-col items-center justify-center gap-1 text-[9px] font-medium transition-colors">
         <i data-lucide="library" class="w-5 h-5"></i>
         <span>Biblio</span>
       </button>
-      <button data-nav="calendar" class="nav-btn-mobile flex flex-col items-center justify-center gap-1 text-[10px] font-medium transition-colors">
-        <i data-lucide="calendar-days" class="w-5 h-5"></i>
-        <span>Calendrier</span>
+      <button data-nav="challenges" class="nav-btn-mobile flex flex-col items-center justify-center gap-1 text-[9px] font-medium transition-colors">
+        <i data-lucide="trophy" class="w-5 h-5"></i>
+        <span>Tournoi</span>
       </button>
-      <button data-nav="stats" class="nav-btn-mobile flex flex-col items-center justify-center gap-1 text-[10px] font-medium transition-colors">
+      <button data-nav="calendar" class="nav-btn-mobile flex flex-col items-center justify-center gap-1 text-[9px] font-medium transition-colors">
+        <i data-lucide="calendar-days" class="w-5 h-5"></i>
+        <span>Agenda</span>
+      </button>
+      <button data-nav="stats" class="nav-btn-mobile flex flex-col items-center justify-center gap-1 text-[9px] font-medium transition-colors">
         <i data-lucide="bar-chart-3" class="w-5 h-5"></i>
         <span>Stats</span>
       </button>
-      <button data-nav="settings" class="nav-btn-mobile flex flex-col items-center justify-center gap-1 text-[10px] font-medium transition-colors">
+      <button data-nav="settings" class="nav-btn-mobile flex flex-col items-center justify-center gap-1 text-[9px] font-medium transition-colors">
         <i data-lucide="settings" class="w-5 h-5"></i>
         <span>Réglages</span>
       </button>
@@ -602,16 +611,18 @@
 
   <script>
     /* =========================================================================
-    1. URL APPS SCRIPT, CLÉ GOOGLE BOOKS & CLÉS DE STOCKAGE
+       1. URL APPS SCRIPT, CLÉ GOOGLE BOOKS & CLÉS DE STOCKAGE
     ========================================================================= */
     const DEFAULT_SHEET_URL = 'https://script.google.com/macros/s/AKfycbxHP4p1pu6DrCqhBLT7CkXDnSBoB6UPUrL7NClQNuzjy0J2dIQY9fc1VRvPaTkAz4PgIQ/exec';
     const GOOGLE_BOOKS_API_KEY = 'AIzaSyCpnea2fAT4MmcXPiOTC1qEaiQURBD9lfc';
     const STORAGE_KEY_BOOKS = 'rr_books_v1';
     const STORAGE_KEY_SETTINGS = 'rr_settings_v1';
     const STORAGE_KEY_PIN = 'rr_pin_v1';
+    const STORAGE_KEY_BRACKET = 'rr_bracket_v1';
+    const STORAGE_KEY_BRACKET_HISTORY = 'rr_bracket_history_v1';
 
     /* =========================================================================
-    2. UTILITAIRES : COUVERTURES, STATUTS, DATES, CALCULS
+       2. UTILITAIRES : COUVERTURES, STATUTS, DATES, CALCULS
     ========================================================================= */
     const COVER_PALETTES = [
       ['#B46A72', '#FFF7E6'], ['#2D3A47', '#F7C8D3'], ['#A8B58A', '#2D3A47'],
@@ -791,7 +802,7 @@
     }
 
     /* =========================================================================
-    3. JEU DE DONNÉES D'EXEMPLE (18 LIVRES)
+       3. JEU DE DONNÉES D'EXEMPLE (18 LIVRES)
     ========================================================================= */
     const DEFAULT_BOOKS = [
       { id: 'b1', titre: 'Dream Harbor - 2 La librairie du Cinnamon Roll', saga: 'Dream Harbor', tome: '2', auteur: 'Laurie Gilmore', maison_edition: 'Hugo Roman', genre: 'Romance, Feel-good', couverture_url: '', resume: 'Une librairie cosy, des indices mystérieux laissés entre les pages et une romance automnale irrésistible.', statut: 'en cours', note: 0, avis: '', pages_totales: 361, pages_lues: 108, date_debut: '2026-11-25', date_fin: '', date_achat: '2026-11-10', prix_achat: 17.50, ean: '' },
@@ -815,7 +826,7 @@
     ];
 
     /* =========================================================================
-    4. ÉTAT GLOBAL, PIN & PERSISTANCE LOCALSTORAGE
+       4. ÉTAT GLOBAL, PIN & PERSISTANCE LOCALSTORAGE
     ========================================================================= */
     let state = {
       currentPage: 'home',
@@ -843,6 +854,16 @@
         year: 2026,
         month: 11
       },
+      bracket: null,
+      bracketHistory: [],
+      bracketSetup: {
+        mode: 'random',
+        source: 'pal',
+        size: 8,
+        title: '',
+        search: '',
+        selectedIds: []
+      },
       rouletteBook: null,
       randomPalList: [],
       quickPageBookId: null
@@ -858,6 +879,10 @@
         const s = localStorage.getItem(STORAGE_KEY_SETTINGS);
         if (s) state.settings = { ...state.settings, ...JSON.parse(s) };
         if (!state.settings.sheetUrl) state.settings.sheetUrl = DEFAULT_SHEET_URL;
+        const br = localStorage.getItem(STORAGE_KEY_BRACKET);
+        state.bracket = br ? JSON.parse(br) : null;
+        const brh = localStorage.getItem(STORAGE_KEY_BRACKET_HISTORY);
+        state.bracketHistory = brh ? JSON.parse(brh) : [];
       } catch (e) {
         state.books = JSON.parse(JSON.stringify(DEFAULT_BOOKS));
       }
@@ -987,7 +1012,7 @@
     }
 
     /* =========================================================================
-    5. NAVIGATION
+       5. NAVIGATION
     ========================================================================= */
     function navigate(page) {
       state.currentPage = page;
@@ -1000,8 +1025,8 @@
       document.querySelectorAll('.nav-btn-mobile').forEach(btn => {
         const active = btn.dataset.nav === page;
         btn.className = active
-          ? 'nav-btn-mobile flex flex-col items-center justify-center gap-1 text-[10px] font-semibold transition-colors text-vieuxrose'
-          : 'nav-btn-mobile flex flex-col items-center justify-center gap-1 text-[10px] font-medium transition-colors text-bleuprofond/55';
+          ? 'nav-btn-mobile flex flex-col items-center justify-center gap-1 text-[9px] font-semibold transition-colors text-vieuxrose'
+          : 'nav-btn-mobile flex flex-col items-center justify-center gap-1 text-[9px] font-medium transition-colors text-bleuprofond/55';
       });
       destroyCharts();
       renderPage();
@@ -1022,6 +1047,7 @@
 
       if (state.currentPage === 'home') renderHome(container);
       else if (state.currentPage === 'library') renderLibrary(container);
+      else if (state.currentPage === 'challenges') renderChallenges(container);
       else if (state.currentPage === 'calendar') renderCalendar(container);
       else if (state.currentPage === 'stats') renderStats(container);
       else if (state.currentPage === 'settings') renderSettings(container);
@@ -1030,7 +1056,7 @@
     }
 
     /* =========================================================================
-    6. PAGE ACCUEIL (4 DERNIÈRES LECTURES + 10 IDÉES DE MA PAL)
+       6. PAGE ACCUEIL
     ========================================================================= */
     function getRandomPalBooks(count = 10) {
       const pal = state.books.filter(b => b.statut === 'non lu' && !isSold(b));
@@ -1056,12 +1082,10 @@
 
       const inProgress = state.books.filter(b => b.statut === 'en cours');
 
-      // 4 dernières lectures terminées
       const latestRead = [...readBooksAll]
         .sort((a, b) => (b.date_fin || '').localeCompare(a.date_fin || ''))
         .slice(0, 4);
 
-      // 10 livres aléatoires de la PAL
       if (!Array.isArray(state.randomPalList) || state.randomPalList.length === 0) {
         state.randomPalList = getRandomPalBooks(10);
       }
@@ -1315,7 +1339,7 @@
     }
 
     /* =========================================================================
-    7. PAGE BIBLIOTHÈQUE
+       7. PAGE BIBLIOTHÈQUE
     ========================================================================= */
     function getFilteredBooks() {
       const q = state.library.search.toLowerCase().trim();
@@ -1518,7 +1542,472 @@
     }
 
     /* =========================================================================
-    8. PAGE CALENDRIER & STATS D'ACHATS (hors vendus)
+       7b. PAGE CHALLENGES : BOOK BRACKET (CHOIX MANUEL, ALÉATOIRE & ARCHIVES PNG)
+    ========================================================================= */
+    function saveBracketState(bracket) {
+      state.bracket = bracket;
+      try {
+        if (bracket) localStorage.setItem(STORAGE_KEY_BRACKET, JSON.stringify(bracket));
+        else localStorage.removeItem(STORAGE_KEY_BRACKET);
+      } catch (e) {}
+    }
+
+    function saveBracketHistory() {
+      try {
+        localStorage.setItem(STORAGE_KEY_BRACKET_HISTORY, JSON.stringify(state.bracketHistory));
+      } catch (e) {}
+    }
+
+    function getBracketPool(source) {
+      const year = String(new Date().getFullYear());
+      if (source === 'pal') return state.books.filter(b => b.statut === 'non lu' && !isSold(b));
+      if (source === 'read_year') return state.books.filter(b => b.statut === 'terminé' && b.date_fin && b.date_fin.startsWith(year));
+      if (source === 'read_all') return state.books.filter(b => b.statut === 'terminé');
+      return state.books.filter(b => !isSold(b));
+    }
+
+    function toggleBracketManualBook(bookId) {
+      const setup = state.bracketSetup;
+      const idx = setup.selectedIds.indexOf(bookId);
+      if (idx >= 0) {
+        setup.selectedIds.splice(idx, 1);
+      } else {
+        if (setup.selectedIds.length >= setup.size) {
+          showToast(`Tu as déjà sélectionné ${setup.size} livres.`, 'info');
+          return;
+        }
+        setup.selectedIds.push(bookId);
+      }
+      renderPage();
+    }
+
+    function startTournamentFromSetup() {
+      const setup = state.bracketSetup;
+      const size = Number(setup.size) || 8;
+      let picked = [];
+
+      if (setup.mode === 'manual') {
+        if (setup.selectedIds.length !== size) {
+          showToast(`Sélectionne exactement ${size} livres (${setup.selectedIds.length}/${size} choisis).`, 'error');
+          return;
+        }
+        picked = setup.selectedIds.map(id => state.books.find(b => b.id === id)).filter(Boolean);
+      } else {
+        const pool = getBracketPool(setup.source);
+        if (pool.length < size) {
+          showToast(`Il faut au moins ${size} livres dans cette sélection (${pool.length} dispo).`, 'error');
+          return;
+        }
+        const shuffled = [...pool];
+        for (let i = shuffled.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+        }
+        picked = shuffled.slice(0, size);
+      }
+
+      const rounds = [];
+      const firstRound = [];
+      for (let i = 0; i < size; i += 2) {
+        firstRound.push({ a: picked[i].id, b: picked[i + 1].id, winner: null });
+      }
+      rounds.push(firstRound);
+
+      let matchCount = size / 4;
+      while (matchCount >= 1) {
+        rounds.push(Array.from({ length: matchCount }, () => ({ a: null, b: null, winner: null })));
+        matchCount = matchCount / 2;
+      }
+
+      const labelSource = setup.mode === 'manual' ? 'Sélection manuelle'
+        : setup.source === 'pal' ? 'Ma PAL'
+        : setup.source === 'read_year' ? `Lectures ${new Date().getFullYear()}`
+        : setup.source === 'read_all' ? 'Tous mes lus' : 'Bibliothèque';
+
+      saveBracketState({
+        id: 'br_' + Date.now(),
+        title: (setup.title || '').trim() || `Tournoi ${labelSource} (${size} livres)`,
+        size,
+        mode: setup.mode,
+        createdAt: new Date().toISOString(),
+        rounds,
+        champion: null
+      });
+      setup.selectedIds = [];
+      showToast('Tournoi lancé ! Clique sur le gagnant de chaque duel.');
+      renderPage();
+    }
+
+    function pickBracketWinner(roundIdx, matchIdx, bookId) {
+      const bracket = state.bracket;
+      if (!bracket || !bookId) return;
+      const match = bracket.rounds[roundIdx][matchIdx];
+      if (!match) return;
+
+      match.winner = bookId;
+
+      if (roundIdx + 1 < bracket.rounds.length) {
+        const nextMatchIdx = Math.floor(matchIdx / 2);
+        const slot = matchIdx % 2 === 0 ? 'a' : 'b';
+        bracket.rounds[roundIdx + 1][nextMatchIdx][slot] = bookId;
+        bracket.rounds[roundIdx + 1][nextMatchIdx].winner = null;
+
+        for (let r = roundIdx + 2; r < bracket.rounds.length; r++) {
+          const mIdx = Math.floor(matchIdx / Math.pow(2, r - roundIdx));
+          bracket.rounds[r][mIdx] = { a: null, b: null, winner: null };
+        }
+        bracket.champion = null;
+      } else {
+        bracket.champion = bookId;
+        const champ = state.books.find(b => b.id === bookId);
+        if (champ) showToast(`Grand gagnant : ${champ.titre} !`);
+      }
+
+      saveBracketState(bracket);
+      renderPage();
+    }
+
+    function archiveCurrentBracket() {
+      const bracket = state.bracket;
+      if (!bracket) return;
+      if (!bracket.champion) {
+        showToast('Termine la finale avant d’archiver le tournoi.', 'info');
+        return;
+      }
+      const already = state.bracketHistory.some(h => h.id === bracket.id);
+      if (!already) {
+        const snapshot = JSON.parse(JSON.stringify(bracket));
+        snapshot.finishedAt = new Date().toISOString();
+        state.bracketHistory.unshift(snapshot);
+        saveBracketHistory();
+        showToast('Tournoi archivé dans ton historique !');
+      } else {
+        showToast('Ce tournoi est déjà dans ton historique.', 'info');
+      }
+      renderPage();
+    }
+
+    function resetBracket(askArchive = true) {
+      if (askArchive && state.bracket && state.bracket.champion) {
+        const already = state.bracketHistory.some(h => h.id === state.bracket.id);
+        if (!already && confirm('Veux-tu archiver ce tournoi terminé avant de réinitialiser l’arbre ?')) {
+          archiveCurrentBracket();
+        }
+      }
+      saveBracketState(null);
+      showToast('Arbre réinitialisé.', 'info');
+      renderPage();
+    }
+
+    function loadArchivedBracket(id) {
+      const found = state.bracketHistory.find(h => h.id === id);
+      if (!found) return;
+      saveBracketState(JSON.parse(JSON.stringify(found)));
+      showToast('Tournoi rechargé depuis l’historique.');
+      renderPage();
+    }
+
+    function deleteArchivedBracket(id) {
+      if (!confirm('Supprimer ce tournoi de l’historique ?')) return;
+      state.bracketHistory = state.bracketHistory.filter(h => h.id !== id);
+      saveBracketHistory();
+      renderPage();
+    }
+
+    async function downloadBracketImage() {
+      const target = document.getElementById('bracket-capture-zone');
+      if (!target || typeof html2canvas === 'undefined') {
+        showToast('Module de capture non chargé.', 'error');
+        return;
+      }
+      showToast('Génération de la photo de l’arbre...', 'info');
+      try {
+        const prevOverflow = target.style.overflow;
+        const prevWidth = target.style.width;
+        target.style.overflow = 'visible';
+        target.style.width = target.scrollWidth + 'px';
+
+        const canvas = await html2canvas(target, {
+          backgroundColor: '#FFF7E6',
+          scale: 2,
+          useCORS: true,
+          allowTaint: false
+        });
+
+        target.style.overflow = prevOverflow;
+        target.style.width = prevWidth;
+
+        const link = document.createElement('a');
+        const safeName = ((state.bracket && state.bracket.title) || 'book-bracket')
+          .toLowerCase().replace(/[^a-z0-9]+/g, '-');
+        link.download = `${safeName}.png`;
+        link.href = canvas.toDataURL('image/png');
+        link.click();
+        showToast('Photo PNG enregistrée !');
+      } catch (err) {
+        showToast('Impossible de générer l’image ici (couvertures externes bloquées).', 'error');
+      }
+    }
+
+    function getRoundLabel(roundIdx, totalRounds) {
+      const remaining = totalRounds - roundIdx;
+      if (remaining === 1) return 'Finale';
+      if (remaining === 2) return 'Demi-finales';
+      if (remaining === 3) return 'Quarts de finale';
+      return 'Huitièmes de finale';
+    }
+
+    function renderBracketSlot(bookId, isWinner, isDisabled, onClickJs) {
+      if (!bookId) {
+        return `
+          <div class="flex items-center gap-2 p-2 rounded-xl border border-dashed border-bleugris/40 bg-vanille/40 text-bleuprofond/40 text-xs italic h-12">
+            En attente...
+          </div>
+        `;
+      }
+      const book = state.books.find(b => b.id === bookId);
+      if (!book) return `<div class="p-2 text-xs text-bleuprofond/40">Livre introuvable</div>`;
+      const activeClass = isWinner
+        ? 'border-sauge bg-sauge/20 ring-1 ring-sauge'
+        : 'border-bleugris/25 bg-white hover:border-vieuxrose hover:bg-poudre/20';
+
+      return `
+        <button
+          type="button"
+          ${isDisabled ? 'disabled' : `onclick="${onClickJs}"`}
+          class="w-full flex items-center gap-2.5 p-1.5 rounded-xl border text-left transition ${activeClass} disabled:opacity-75"
+        >
+          <img src="${getCoverUrl(book)}" ${getFallbackCoverAttr(book)} alt="${escapeHtml(book.titre)}" class="w-8 h-11 object-cover rounded-md shrink-0 bg-poudre/20 shadow-sm" />
+          <div class="min-w-0 flex-1">
+            <p class="font-medium text-xs text-bleuprofond leading-tight line-clamp-2">${escapeHtml(book.titre)}</p>
+            <p class="text-[10px] text-bleuprofond/60 truncate">${escapeHtml(book.auteur || '')}</p>
+          </div>
+          ${isWinner ? '<i data-lucide="trophy" class="w-3.5 h-3.5 text-saugeDark shrink-0 mr-1"></i>' : ''}
+        </button>
+      `;
+    }
+
+    function renderChallenges(container) {
+      const setup = state.bracketSetup;
+      const bracket = state.bracket;
+      const championBook = bracket && bracket.champion
+        ? state.books.find(b => b.id === bracket.champion)
+        : null;
+
+      // Liste filtrée pour le choix manuel
+      const manualQuery = (setup.search || '').toLowerCase().trim();
+      const manualPool = state.books
+        .filter(b => !isSold(b))
+        .filter(b => !manualQuery || `${b.titre} ${b.auteur} ${b.saga || ''}`.toLowerCase().includes(manualQuery));
+
+      const manualPickerHtml = setup.mode === 'manual' ? `
+        <div class="mt-4 pt-4 border-t border-bleugris/25 space-y-3">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <input
+              type="text"
+              value="${escapeHtml(setup.search)}"
+              oninput="state.bracketSetup.search=this.value; renderPage();"
+              placeholder="Rechercher un livre à ajouter..."
+              class="flex-1 px-3 py-2 rounded-xl border border-bleugris/40 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-vieuxrose/40"
+            />
+            <span class="px-3 py-1.5 rounded-full text-xs font-semibold ${setup.selectedIds.length === setup.size ? 'bg-sauge/30 text-saugeDark' : 'bg-poudre/60 text-vieuxrose'}">
+              ${setup.selectedIds.length} / ${setup.size} sélectionnés
+            </span>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-64 overflow-y-auto pr-1">
+            ${manualPool.map(b => {
+              const selected = setup.selectedIds.includes(b.id);
+              return `
+                <button
+                  type="button"
+                  onclick="toggleBracketManualBook('${b.id}')"
+                  class="flex items-center gap-2.5 p-2 rounded-xl border text-left transition ${selected ? 'border-vieuxrose bg-poudre/35 ring-1 ring-vieuxrose' : 'border-bleugris/25 bg-white hover:border-vieuxrose/50'}"
+                >
+                  <img src="${getCoverUrl(b)}" ${getFallbackCoverAttr(b)} class="w-8 h-12 object-cover rounded shrink-0 bg-poudre/20" alt="" />
+                  <div class="min-w-0 flex-1">
+                    <p class="text-xs font-semibold text-bleuprofond truncate">${escapeHtml(b.titre)}</p>
+                    <p class="text-[10px] text-bleuprofond/60 truncate">${escapeHtml(b.auteur || '')}</p>
+                  </div>
+                  <span class="w-5 h-5 rounded-full flex items-center justify-center text-[10px] shrink-0 ${selected ? 'bg-vieuxrose text-vanille' : 'border border-bleugris/40 text-transparent'}">✓</span>
+                </button>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      ` : '';
+
+      const setupHtml = `
+        <div class="soft-card p-5 mb-6">
+          <div class="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+            <div class="space-y-1">
+              <h3 class="font-playfair font-bold text-xl text-bleuprofond">Nouveau Book Bracket</h3>
+              <p class="font-cormorant italic text-base text-bleuprofond/75">
+                Choisis le nombre de livres, en tirage au sort ou manuellement.
+              </p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <input
+                type="text"
+                value="${escapeHtml(setup.title)}"
+                oninput="state.bracketSetup.title=this.value;"
+                placeholder="Nom du tournoi (optionnel)"
+                class="px-3 py-2 rounded-xl border border-bleugris/40 bg-white text-xs text-bleuprofond focus:outline-none focus:ring-2 focus:ring-vieuxrose/40 w-44"
+              />
+              <select onchange="state.bracketSetup.size=Number(this.value); state.bracketSetup.selectedIds=state.bracketSetup.selectedIds.slice(0, Number(this.value)); renderPage();" class="px-3 py-2 rounded-xl border border-bleugris/40 bg-white text-xs font-medium text-bleuprofond">
+                <option value="4" ${setup.size===4?'selected':''}>4 livres (Demis)</option>
+                <option value="8" ${setup.size===8?'selected':''}>8 livres (Quarts)</option>
+                <option value="16" ${setup.size===16?'selected':''}>16 livres (Huitièmes)</option>
+              </select>
+              <select onchange="state.bracketSetup.mode=this.value; renderPage();" class="px-3 py-2 rounded-xl border border-bleugris/40 bg-white text-xs font-medium text-bleuprofond">
+                <option value="random" ${setup.mode==='random'?'selected':''}>Tirage au sort</option>
+                <option value="manual" ${setup.mode==='manual'?'selected':''}>Choix manuel</option>
+              </select>
+              ${setup.mode === 'random' ? `
+                <select onchange="state.bracketSetup.source=this.value;" class="px-3 py-2 rounded-xl border border-bleugris/40 bg-white text-xs font-medium text-bleuprofond">
+                  <option value="pal" ${setup.source==='pal'?'selected':''}>Ma PAL (Non lus)</option>
+                  <option value="read_year" ${setup.source==='read_year'?'selected':''}>Lus en ${new Date().getFullYear()}</option>
+                  <option value="read_all" ${setup.source==='read_all'?'selected':''}>Tous mes lus</option>
+                  <option value="all" ${setup.source==='all'?'selected':''}>Bibliothèque</option>
+                </select>
+              ` : ''}
+              <button type="button" onclick="startTournamentFromSetup()" class="px-4 py-2 rounded-xl bg-vieuxrose hover:bg-vieuxroseDark text-vanille text-xs font-semibold transition flex items-center gap-1.5">
+                <i data-lucide="play" class="w-3.5 h-3.5"></i>
+                Lancer
+              </button>
+            </div>
+          </div>
+          ${manualPickerHtml}
+        </div>
+      `;
+
+      let bracketHtml = '';
+      if (bracket && bracket.rounds) {
+        const totalRounds = bracket.rounds.length;
+        bracketHtml = `
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <h3 class="font-playfair font-bold text-xl text-vieuxrose">${escapeHtml(bracket.title || 'Tournoi en cours')}</h3>
+            <div class="flex flex-wrap gap-2">
+              <button type="button" onclick="downloadBracketImage()" class="px-3 py-2 rounded-xl bg-bleuprofond hover:opacity-90 text-vanille text-xs font-semibold transition flex items-center gap-1.5">
+                <i data-lucide="camera" class="w-3.5 h-3.5"></i>
+                Photo (PNG)
+              </button>
+              ${bracket.champion ? `
+                <button type="button" onclick="archiveCurrentBracket()" class="px-3 py-2 rounded-xl bg-sauge hover:bg-saugeDark text-white text-xs font-semibold transition flex items-center gap-1.5">
+                  <i data-lucide="archive" class="w-3.5 h-3.5"></i>
+                  Archiver
+                </button>
+              ` : ''}
+              <button type="button" onclick="resetBracket(true)" class="px-3 py-2 rounded-xl border border-bleugris/40 bg-white hover:border-vieuxrose text-bleuprofond text-xs font-semibold transition flex items-center gap-1.5">
+                <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+                Réinitialiser
+              </button>
+            </div>
+          </div>
+
+          <div id="bracket-capture-zone" class="soft-card p-5 overflow-x-auto bg-vanille/40">
+            ${championBook ? `
+              <div class="p-4 mb-5 rounded-2xl bg-gradient-to-r from-poudre/45 via-vanille to-sauge/25 border border-sauge flex flex-col sm:flex-row items-center gap-4">
+                <img src="${getCoverUrl(championBook)}" ${getFallbackCoverAttr(championBook)} onclick="openBookModal('${championBook.id}')" class="book-cover w-20 shrink-0 cursor-pointer" alt="${escapeHtml(championBook.titre)}" />
+                <div class="text-center sm:text-left flex-1">
+                  <p class="text-[11px] uppercase tracking-widest font-bold text-saugeDark flex items-center justify-center sm:justify-start gap-1.5">
+                    <i data-lucide="crown" class="w-4 h-4"></i> Grand gagnant — ${escapeHtml(bracket.title || '')}
+                  </p>
+                  <h4 class="font-playfair font-bold text-2xl text-bleuprofond mt-0.5">${escapeHtml(championBook.titre)}</h4>
+                  <p class="font-cormorant italic text-lg text-bleuprofond/75">${escapeHtml(championBook.auteur || '')}</p>
+                </div>
+                <button onclick="openBookModal('${championBook.id}')" class="px-4 py-2 rounded-xl bg-sauge hover:bg-saugeDark text-white text-xs font-semibold transition">
+                  Voir la fiche
+                </button>
+              </div>
+            ` : ''}
+
+            <div class="flex gap-6 min-w-max items-stretch">
+              ${bracket.rounds.map((matches, rIdx) => `
+                <div class="flex flex-col w-60 shrink-0">
+                  <h4 class="font-playfair font-bold text-sm text-vieuxrose text-center uppercase tracking-wider mb-4">
+                    ${getRoundLabel(rIdx, totalRounds)}
+                  </h4>
+                  <div class="flex-1 flex flex-col justify-around gap-4">
+                    ${matches.map((m, mIdx) => {
+                      const canPick = Boolean(m.a && m.b);
+                      return `
+                        <div class="p-2 rounded-2xl bg-vanille border border-bleugris/25 space-y-1.5 shadow-sm">
+                          ${renderBracketSlot(m.a, m.winner && m.winner === m.a, !canPick, `pickBracketWinner(${rIdx}, ${mIdx}, '${m.a}')`)}
+                          <div class="text-center text-[10px] font-bold text-bleuprofond/40 uppercase tracking-widest">vs</div>
+                          ${renderBracketSlot(m.b, m.winner && m.winner === m.b, !canPick, `pickBracketWinner(${rIdx}, ${mIdx}, '${m.b}')`)}
+                        </div>
+                      `;
+                    }).join('')}
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        `;
+      } else {
+        bracketHtml = `
+          <div class="soft-card p-10 text-center">
+            <div class="w-12 h-12 rounded-2xl bg-poudre/40 text-vieuxrose flex items-center justify-center mx-auto mb-3">
+              <i data-lucide="trophy" class="w-6 h-6"></i>
+            </div>
+            <h4 class="font-playfair font-bold text-xl text-bleuprofond mb-1">Aucun tournoi en cours</h4>
+            <p class="font-cormorant italic text-lg text-bleuprofond/70">
+              Configure ton tournoi ci-dessus et clique sur « Lancer » pour générer l’arbre.
+            </p>
+          </div>
+        `;
+      }
+
+      const historyHtml = state.bracketHistory.length > 0 ? `
+        <div class="mt-8">
+          <h3 class="font-playfair font-bold text-xl text-bleuprofond mb-3">Historique des tournois archivés</h3>
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            ${state.bracketHistory.map(h => {
+              const champ = state.books.find(b => b.id === h.champion);
+              const dateStr = (h.finishedAt || h.createdAt || '').slice(0, 10);
+              return `
+                <div class="soft-card p-4 flex flex-col gap-3">
+                  <div class="flex items-start justify-between gap-2">
+                    <div class="min-w-0">
+                      <h4 class="font-playfair font-bold text-base text-bleuprofond truncate">${escapeHtml(h.title || 'Tournoi')}</h4>
+                      <p class="text-[11px] text-bleuprofond/60">${formatDateFR(dateStr)} · ${h.size} livres</p>
+                    </div>
+                    <button onclick="deleteArchivedBracket('${h.id}')" class="p-1.5 rounded-lg hover:bg-red-50 text-red-500 transition" title="Supprimer">
+                      <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                    </button>
+                  </div>
+                  ${champ ? `
+                    <div class="flex items-center gap-3 p-2 rounded-xl bg-sauge/15 border border-sauge/40">
+                      <img src="${getCoverUrl(champ)}" ${getFallbackCoverAttr(champ)} class="w-10 h-14 object-cover rounded shrink-0" alt="" />
+                      <div class="min-w-0">
+                        <span class="text-[10px] font-bold uppercase text-saugeDark">Vainqueur</span>
+                        <p class="text-xs font-semibold text-bleuprofond truncate">${escapeHtml(champ.titre)}</p>
+                      </div>
+                    </div>
+                  ` : ''}
+                  <button onclick="loadArchivedBracket('${h.id}')" class="w-full py-2 rounded-xl border border-bleugris/40 bg-white hover:border-vieuxrose text-xs font-semibold text-bleuprofond transition">
+                    Revoir l’arbre / Télécharger PNG
+                  </button>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      ` : '';
+
+      container.innerHTML = `
+        <section class="mb-6">
+          <p class="text-xs font-semibold uppercase tracking-widest text-vieuxrose/80 mb-1">Défis de lecture</p>
+          <h2 class="font-playfair font-bold text-3xl sm:text-4xl text-bleuprofond">Book Bracket</h2>
+        </section>
+        ${setupHtml}
+        ${bracketHtml}
+        ${historyHtml}
+      `;
+    }
+
+    /* =========================================================================
+       8. PAGE CALENDRIER & STATS D'ACHATS (hors vendus)
     ========================================================================= */
     const MONTHS_FR = ['Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin', 'Juillet', 'Août', 'Septembre', 'Octobre', 'Novembre', 'Décembre'];
 
@@ -1715,7 +2204,7 @@
     }
 
     /* =========================================================================
-    9. PAGE STATISTIQUES (ENRICHIE)
+       9. PAGE STATISTIQUES (ENRICHIE)
     ========================================================================= */
     function renderStats(container) {
       const currentYear = 2026;
@@ -1759,7 +2248,6 @@
         ? Math.round(readAll.reduce((s, b) => s + (Number(b.pages_totales) || 0), 0) / readAll.length)
         : 0;
 
-      // 1. Records & projection
       const booksWithPages = readAll.filter(b => Number(b.pages_totales) > 0);
       const longestBook = booksWithPages.length
         ? [...booksWithPages].sort((a, b) => b.pages_totales - a.pages_totales)[0]
@@ -1802,7 +2290,6 @@
       const projectedYearEnd = Math.round((readYear.length / Math.max(1, monthsElapsed)) * 12);
       const willReachGoal = projectedYearEnd >= goal;
 
-      // 2. Finances & évolution PAL (hors vendus)
       const libraryValue = owned.reduce((s, b) => s + (Number(b.prix_achat) || 0), 0);
       const costPerHour = totalHoursAll > 0 ? (libraryValue / totalHoursAll) : 0;
 
@@ -1817,7 +2304,6 @@
           : 'Équilibrée (0)';
       const palDeltaColor = palDelta > 0 ? 'text-vieuxrose' : (palDelta < 0 ? 'text-saugeDark' : 'text-bleuprofond');
 
-      // 3. Maisons d'édition & statuts
       const edOwnedMap = {};
       const edReadMap = {};
       owned.forEach(b => {
@@ -1828,9 +2314,7 @@
         const ed = (b.maison_edition || '').trim();
         if (ed) edReadMap[ed] = (edReadMap[ed] || 0) + 1;
       });
-      const topEditors = Object.entries(edOwnedMap)
-        .sort((a, b) => b[1] - a[1])
-        .slice(0, 6);
+      const topEditors = Object.entries(edOwnedMap).sort((a, b) => b[1] - a[1]).slice(0, 6);
 
       const statusCounts = {
         'Lus': state.books.filter(b => b.statut === 'terminé').length,
@@ -1841,7 +2325,6 @@
         'Vendus': state.books.filter(isSold).length
       };
 
-      // 4. Comparatif multi-années (2024 vs 2025 vs 2026)
       const compareYears = ['2024', '2025', '2026'];
       const yearlyStats = compareYears.map(y => {
         const list = readAll.filter(b => b.date_fin.startsWith(y));
@@ -1851,7 +2334,6 @@
         return { year: y, count: list.length, pages, avgNote };
       });
 
-      // 5. Podium visuel par notes (5★ à 1★)
       const podiumHtml = [5, 4, 3, 2, 1].map(star => {
         const list = readAll
           .filter(b => Number(b.note) === star)
@@ -2130,7 +2612,7 @@
     }
 
     /* =========================================================================
-    10. PAGE PARAMÈTRES & SYNCHRONISATION BIDIRECTIONNELLE
+       10. PAGE PARAMÈTRES & SYNCHRONISATION BIDIRECTIONNELLE
     ========================================================================= */
     function renderSettings(container) {
       container.innerHTML = `
@@ -2313,7 +2795,7 @@
     }
 
     /* =========================================================================
-    11. RECHERCHE MULTI-BASES (Google Books + Open Library + BnF) & SCANNER
+       11. RECHERCHE MULTI-BASES & SCANNER
     ========================================================================= */
     async function fetchFromGoogleBooks(raw, cleanIsbn, isIsbn) {
       if (!GOOGLE_BOOKS_API_KEY) return [];
@@ -2612,7 +3094,7 @@
     }
 
     /* =========================================================================
-    12. MODALE LIVRE (LECTURE SEULE + BOUTON CRAYON / AJOUT / ÉDITION)
+       12. MODALE LIVRE (LECTURE SEULE + BOUTON CRAYON / AJOUT / ÉDITION)
     ========================================================================= */
     let uploadedCoverBase64 = '';
 
