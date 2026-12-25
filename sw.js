@@ -1,4 +1,4 @@
-const CACHE_NAME = 'reading-review-v2';
+const CACHE_NAME = 'reading-review-v3';
 
 const ASSETS_TO_CACHE = [
   './',
