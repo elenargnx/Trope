@@ -534,7 +534,18 @@
           </div>
         </div>
 
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+          <div>
+            <label class="block text-xs font-semibold text-bleuprofond/80 mb-1">Format</label>
+            <input type="text" id="f-format" list="format-options" placeholder="Ex: Broché, Poche..." class="w-full px-3.5 py-2.5 rounded-xl border border-bleugris/40 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-vieuxrose/40" />
+            <datalist id="format-options">
+              <option value="Broché"></option>
+              <option value="Poche"></option>
+              <option value="Relié"></option>
+              <option value="Ebook"></option>
+              <option value="Audio"></option>
+            </datalist>
+          </div>
           <div>
             <label class="block text-xs font-semibold text-bleuprofond/80 mb-1">Date d'achat (optionnel)</label>
             <input type="date" id="f-date-achat" class="w-full px-3.5 py-2.5 rounded-xl border border-bleugris/40 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-vieuxrose/40" />
@@ -622,7 +633,7 @@
     const STORAGE_KEY_BRACKET_HISTORY = 'rr_bracket_history_v1';
 
     /* =========================================================================
-       2. UTILITAIRES : COUVERTURES, STATUTS, DATES, CALCULS
+       2. UTILITAIRES : COUVERTURES, STATUTS, DATES, NORMALISATION, CALCULS
     ========================================================================= */
     const COVER_PALETTES = [
       ['#B46A72', '#FFF7E6'], ['#2D3A47', '#F7C8D3'], ['#A8B58A', '#2D3A47'],
@@ -642,6 +653,78 @@
         .normalize('NFD')
         .replace(/[\u0300-\u036f]/g, '')
         .replace(/[^a-z0-9]/g, '');
+    }
+
+    function normalizeDateForInput(val) {
+      if (!val) return '';
+      const s = String(val).trim();
+      if (!s) return '';
+      // YYYY-MM-DD ou ISO string (YYYY-MM-DDTHH:mm:ss...)
+      const isoMatch = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+      if (isoMatch) return `${isoMatch[1]}-${isoMatch[2]}-${isoMatch[3]}`;
+      // DD/MM/YYYY ou DD-MM-YYYY
+      const frMatch = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+      if (frMatch) {
+        return `${frMatch[3]}-${frMatch[2].padStart(2, '0')}-${frMatch[1].padStart(2, '0')}`;
+      }
+      return '';
+    }
+
+    function parseNumberLoose(val) {
+      if (val === null || val === undefined || val === '') return '';
+      if (typeof val === 'number') return isNaN(val) ? '' : val;
+      const cleaned = String(val).replace(/€/g, '').replace(/\s+/g, '').replace(',', '.').trim();
+      if (!cleaned) return '';
+      const n = parseFloat(cleaned);
+      return isNaN(n) ? '' : n;
+    }
+
+    function normalizeNoteValue(val) {
+      if (val === null || val === undefined || val === '') return 0;
+      if (typeof val === 'number') return Math.max(0, Math.min(5, Math.round(val)));
+      const s = String(val).trim().replace(',', '.');
+      const m = s.match(/([0-5](?:\.\d+)?)/);
+      if (!m) return 0;
+      return Math.max(0, Math.min(5, Math.round(parseFloat(m[1]))));
+    }
+
+    function normalizeBookFromSheet(raw) {
+      if (!raw || typeof raw !== 'object') return raw;
+      const b = { ...raw };
+
+      // Format (préserve l'existant)
+      if (b.format === undefined && b.Format !== undefined) b.format = b.Format;
+      if (b.format === undefined) b.format = '';
+
+      // Date d'achat (supporte date_achat et achat)
+      const rawAchat = b.date_achat !== undefined && b.date_achat !== '' ? b.date_achat : (b.achat ?? b.Achat ?? '');
+      b.date_achat = normalizeDateForInput(rawAchat);
+      b.achat = b.date_achat;
+
+      // Prix d'achat (supporte prix_achat et €)
+      const rawPrix = b.prix_achat !== undefined && b.prix_achat !== '' ? b.prix_achat : (b['€'] ?? b.prix ?? b.Prix ?? '');
+      const parsedPrix = parseNumberLoose(rawPrix);
+      b.prix_achat = parsedPrix === '' ? '' : parsedPrix;
+      b['€'] = b.prix_achat;
+
+      // Note (supporte note et Note)
+      const rawNote = b.note !== undefined && b.note !== '' ? b.note : (b.Note ?? 0);
+      b.note = normalizeNoteValue(rawNote);
+
+      // Résumé (supporte resume et résumé)
+      const rawResume = b.resume !== undefined && b.resume !== '' ? b.resume : (b['résumé'] ?? b.Résumé ?? '');
+      b.resume = String(rawResume || '');
+      b['résumé'] = b.resume;
+
+      // Dates de lecture
+      b.date_debut = normalizeDateForInput(b.date_debut);
+      b.date_fin = normalizeDateForInput(b.date_fin);
+
+      // Pages
+      b.pages_totales = Number(parseNumberLoose(b.pages_totales) || 0);
+      b.pages_lues = Number(parseNumberLoose(b.pages_lues) || 0);
+
+      return b;
     }
 
     function generateCoverSVG(titre = 'Livre', auteur = '', seed = 0) {
@@ -805,24 +888,24 @@
        3. JEU DE DONNÉES D'EXEMPLE (18 LIVRES)
     ========================================================================= */
     const DEFAULT_BOOKS = [
-      { id: 'b1', titre: 'Dream Harbor - 2 La librairie du Cinnamon Roll', saga: 'Dream Harbor', tome: '2', auteur: 'Laurie Gilmore', maison_edition: 'Hugo Roman', genre: 'Romance, Feel-good', couverture_url: '', resume: 'Une librairie cosy, des indices mystérieux laissés entre les pages et une romance automnale irrésistible.', statut: 'en cours', note: 0, avis: '', pages_totales: 361, pages_lues: 108, date_debut: '2026-11-25', date_fin: '', date_achat: '2026-11-10', prix_achat: 17.50, ean: '' },
-      { id: 'b2', titre: 'The love hypothesis', saga: '', tome: '', auteur: 'Ali Hazelwood', maison_edition: 'Hauteville', genre: 'Romance, Contemporain', couverture_url: '', resume: 'Pour convaincre sa meilleure amie qu’elle a tourné la page, Olive embrasse le premier homme venu : le redoutable Dr Carlsen.', statut: 'terminé', note: 4, avis: 'Une lecture hyper fluide et drôle.', pages_totales: 447, pages_lues: 447, date_debut: '2026-11-15', date_fin: '2026-11-17', date_achat: '2026-10-20', prix_achat: 18.00, ean: '' },
-      { id: 'b3', titre: 'Grand mariage petits meurtres et mauvais esprits', saga: '', tome: '', auteur: 'Érine Kova', maison_edition: 'Hugo Roman', genre: 'Fantasy, Humour', couverture_url: '', resume: 'Entre un mariage chaotique, des malédictions familiales et des enquêtes surnaturelles, rien ne se passe comme prévu.', statut: 'terminé', note: 2, avis: 'Lecture rapide.', pages_totales: 328, pages_lues: 328, date_debut: '2026-11-18', date_fin: '2026-11-19', date_achat: '2026-11-02', prix_achat: 16.90, ean: '' },
-      { id: 'b4', titre: 'Les héritiers du chaos - 1 Le pacte de sang', saga: 'Les héritiers du chaos', tome: '1', auteur: 'Laura S. Wild', maison_edition: 'Hugo Roman', genre: 'Romantasy', couverture_url: '', resume: 'Un pacte interdit dans un royaume déchiré par la magie et les complots.', statut: 'terminé', note: 4, avis: 'Très bon univers.', pages_totales: 384, pages_lues: 384, date_debut: '2026-10-17', date_fin: '2026-10-24', date_achat: '2026-09-15', prix_achat: 19.00, ean: '' },
-      { id: 'b5', titre: "As - 1 L'as de coeur", saga: 'As', tome: '1', auteur: 'Morgan Moncomble', maison_edition: 'Hugo Poche', genre: 'Romance, Thriller', couverture_url: '', resume: 'Un jeu de séduction dangereux au cœur d’un casino clandestin.', statut: 'terminé', note: 3, avis: 'Sympa.', pages_totales: 533, pages_lues: 533, date_debut: '2026-10-05', date_fin: '2026-10-17', date_achat: '2026-08-22', prix_achat: 9.20, ean: '' },
-      { id: 'b6', titre: 'The half king', saga: '', tome: '', auteur: 'Melissa Landers', maison_edition: 'De Saxus', genre: 'Fantasy, Romantasy', couverture_url: '', resume: 'Une voyante est forcée de servir un roi maudit mi-homme mi-ombre.', statut: 'terminé', note: 4, avis: 'Captivant !', pages_totales: 507, pages_lues: 507, date_debut: '2026-09-26', date_fin: '2026-09-28', date_achat: '2026-09-01', prix_achat: 22.90, ean: '' },
-      { id: 'b7', titre: 'Twisted - 1 Love', saga: 'Twisted', tome: '1', auteur: 'Ana Huang', maison_edition: 'Hugo Roman', genre: 'Romance', couverture_url: '', resume: 'Il a un cœur de glace, elle est un rayon de soleil.', statut: 'terminé', note: 4, avis: 'Addictif !', pages_totales: 404, pages_lues: 404, date_debut: '2026-09-17', date_fin: '2026-09-18', date_achat: '2026-07-10', prix_achat: 17.00, ean: '' },
-      { id: 'b8', titre: 'Dirty Air - 1 Throttled', saga: 'Dirty Air', tome: '1', auteur: 'Lauren Asher', maison_edition: 'Hugo Roman', genre: 'Romance, Sport', couverture_url: '', resume: 'L’univers impitoyable de la Formule 1 et une romance interdite.', statut: 'terminé', note: 3, avis: 'Bonne lecture d’été.', pages_totales: 442, pages_lues: 442, date_debut: '2026-09-04', date_fin: '2026-09-16', date_achat: '2026-06-18', prix_achat: 17.50, ean: '' },
-      { id: 'b9', titre: 'Windy City - 2 The right move', saga: 'Windy City', tome: '2', auteur: 'Liz Tomforde', maison_edition: 'Hugo Roman', genre: 'Romance, Sport', couverture_url: '', resume: 'Une colocation forcée avec un joueur de basket solitaire.', statut: 'terminé', note: 4, avis: 'Ryan Shay est incroyable.', pages_totales: 640, pages_lues: 640, date_debut: '2026-08-31', date_fin: '2026-09-03', date_achat: '2026-08-05', prix_achat: 18.50, ean: '' },
-      { id: 'b10', titre: 'Chestnut Springs - 5 Hopeless', saga: 'Chestnut Springs', tome: '5', auteur: 'Elsie Silver', maison_edition: 'Hugo Roman', genre: 'Romance', couverture_url: '', resume: 'Retour au ranch pour le dernier tome.', statut: 'terminé', note: 5, avis: 'Immense coup de cœur !', pages_totales: 464, pages_lues: 464, date_debut: '2026-05-12', date_fin: '2026-05-16', date_achat: '2026-04-28', prix_achat: 17.00, ean: '' },
-      { id: 'b11', titre: 'Bride - 1 Bride', saga: 'Bride', tome: '1', auteur: 'Ali Hazelwood', maison_edition: 'Nox Albin Michel', genre: 'Romantasy', couverture_url: '', resume: 'Un mariage arrangé entre une vampire et le chef des loups-garous.', statut: 'terminé', note: 5, avis: 'Dévoré d’une traite !', pages_totales: 496, pages_lues: 496, date_debut: '2025-06-15', date_fin: '2025-06-18', date_achat: '2025-05-30', prix_achat: 21.90, ean: '' },
-      { id: 'b12', titre: "Adeline - 1 L'ombre d'Adeline", saga: 'Adeline', tome: '1', auteur: 'H.D. Carlton', maison_edition: 'Hugo Roman', genre: 'Dark Romance', couverture_url: '', resume: 'Entre un manoir mystérieux et un harceleur dangereux.', statut: 'non lu', note: 0, avis: '', pages_totales: 540, pages_lues: 0, date_debut: '', date_fin: '', date_achat: '2026-11-28', prix_achat: 18.00, ean: '' },
-      { id: 'b13', titre: 'Bodyguard - 5 Oscar', saga: 'Bodyguard', tome: '5', auteur: 'Laura S. Wild', maison_edition: 'Hugo Roman', genre: 'Romance', couverture_url: '', resume: 'Le dernier tome de la famille Bodyguard.', statut: 'non lu', note: 0, avis: '', pages_totales: 420, pages_lues: 0, date_debut: '', date_fin: '', date_achat: '2026-10-12', prix_achat: 17.00, ean: '' },
-      { id: 'b14', titre: 'Seasons - 4 Un été pour te retrouver', saga: 'Seasons', tome: '4', auteur: 'Morgan Moncomble', maison_edition: 'Hugo Roman', genre: 'Romance, Thriller', couverture_url: '', resume: 'Le final tant attendu de la saga Seasons.', statut: 'non lu', note: 0, avis: '', pages_totales: 480, pages_lues: 0, date_debut: '', date_fin: '', date_achat: '2026-12-01', prix_achat: 18.50, ean: '' },
-      { id: 'b15', titre: 'Vancouver Storm - 2 The fake out', saga: 'Vancouver Storm', tome: '2', auteur: 'Stephanie Archer', maison_edition: 'Hugo Roman', genre: 'Romance, Sport', couverture_url: '', resume: 'Un faux couple avec le capitaine de l’équipe de hockey.', statut: 'non lu', note: 0, avis: '', pages_totales: 410, pages_lues: 0, date_debut: '', date_fin: '', date_achat: '2026-12-04', prix_achat: 17.00, ean: '' },
-      { id: 'b16', titre: 'Dreamland billionaires - 1 The fine print', saga: 'Dreamland billionaires', tome: '1', auteur: 'Lauren Asher', maison_edition: 'Hugo Roman', genre: 'Romance', couverture_url: '', resume: 'Zahra réinvente le parc d’attractions.', statut: 'wishlist', note: 0, avis: '', pages_totales: 448, pages_lues: 0, date_debut: '', date_fin: '', date_achat: '', prix_achat: 17.50, ean: '' },
-      { id: 'b17', titre: 'Love on the brain', saga: '', tome: '', auteur: 'Ali Hazelwood', maison_edition: 'Hauteville', genre: 'Romance, Contemporain', couverture_url: '', resume: 'Une neuroscientifique doit collaborer avec son rival.', statut: 'wishlist', note: 0, avis: '', pages_totales: 384, pages_lues: 0, date_debut: '', date_fin: '', date_achat: '', prix_achat: 18.00, ean: '' },
-      { id: 'b18', titre: 'Burning for a Yakuza', saga: '', tome: '', auteur: 'Romy Lynn', maison_edition: 'Addictives', genre: 'Dark Romance', couverture_url: '', resume: 'Une passion interdite dans les bas-fonds de Tokyo.', statut: 'dnf', note: 1, avis: 'Abandonné à la page 80.', pages_totales: 390, pages_lues: 80, date_debut: '2026-03-02', date_fin: '', date_achat: '2026-02-14', prix_achat: 15.90, ean: '' }
+      { id: 'b1', titre: 'Dream Harbor - 2 La librairie du Cinnamon Roll', saga: 'Dream Harbor', tome: '2', auteur: 'Laurie Gilmore', maison_edition: 'Hugo Roman', format: 'Broché', genre: 'Romance, Feel-good', couverture_url: '', resume: 'Une librairie cosy, des indices mystérieux laissés entre les pages et une romance automnale irrésistible.', statut: 'en cours', note: 0, avis: '', pages_totales: 361, pages_lues: 108, date_debut: '2026-11-25', date_fin: '', date_achat: '2026-11-10', prix_achat: 17.50, ean: '' },
+      { id: 'b2', titre: 'The love hypothesis', saga: '', tome: '', auteur: 'Ali Hazelwood', maison_edition: 'Hauteville', format: 'Broché', genre: 'Romance, Contemporain', couverture_url: '', resume: 'Pour convaincre sa meilleure amie qu’elle a tourné la page, Olive embrasse le premier homme venu : le redoutable Dr Carlsen.', statut: 'terminé', note: 4, avis: 'Une lecture hyper fluide et drôle.', pages_totales: 447, pages_lues: 447, date_debut: '2026-11-15', date_fin: '2026-11-17', date_achat: '2026-10-20', prix_achat: 18.00, ean: '' },
+      { id: 'b3', titre: 'Grand mariage petits meurtres et mauvais esprits', saga: '', tome: '', auteur: 'Érine Kova', maison_edition: 'Hugo Roman', format: 'Broché', genre: 'Fantasy, Humour', couverture_url: '', resume: 'Entre un mariage chaotique, des malédictions familiales et des enquêtes surnaturelles, rien ne se passe comme prévu.', statut: 'terminé', note: 2, avis: 'Lecture rapide.', pages_totales: 328, pages_lues: 328, date_debut: '2026-11-18', date_fin: '2026-11-19', date_achat: '2026-11-02', prix_achat: 16.90, ean: '' },
+      { id: 'b4', titre: 'Les héritiers du chaos - 1 Le pacte de sang', saga: 'Les héritiers du chaos', tome: '1', auteur: 'Laura S. Wild', maison_edition: 'Hugo Roman', format: 'Broché', genre: 'Romantasy', couverture_url: '', resume: 'Un pacte interdit dans un royaume déchiré par la magie et les complots.', statut: 'terminé', note: 4, avis: 'Très bon univers.', pages_totales: 384, pages_lues: 384, date_debut: '2026-10-17', date_fin: '2026-10-24', date_achat: '2026-09-15', prix_achat: 19.00, ean: '' },
+      { id: 'b5', titre: "As - 1 L'as de coeur", saga: 'As', tome: '1', auteur: 'Morgan Moncomble', maison_edition: 'Hugo Poche', format: 'Poche', genre: 'Romance, Thriller', couverture_url: '', resume: 'Un jeu de séduction dangereux au cœur d’un casino clandestin.', statut: 'terminé', note: 3, avis: 'Sympa.', pages_totales: 533, pages_lues: 533, date_debut: '2026-10-05', date_fin: '2026-10-17', date_achat: '2026-08-22', prix_achat: 9.20, ean: '' },
+      { id: 'b6', titre: 'The half king', saga: '', tome: '', auteur: 'Melissa Landers', maison_edition: 'De Saxus', format: 'Relié', genre: 'Fantasy, Romantasy', couverture_url: '', resume: 'Une voyante est forcée de servir un roi maudit mi-homme mi-ombre.', statut: 'terminé', note: 4, avis: 'Captivant !', pages_totales: 507, pages_lues: 507, date_debut: '2026-09-26', date_fin: '2026-09-28', date_achat: '2026-09-01', prix_achat: 22.90, ean: '' },
+      { id: 'b7', titre: 'Twisted - 1 Love', saga: 'Twisted', tome: '1', auteur: 'Ana Huang', maison_edition: 'Hugo Roman', format: 'Broché', genre: 'Romance', couverture_url: '', resume: 'Il a un cœur de glace, elle est un rayon de soleil.', statut: 'terminé', note: 4, avis: 'Addictif !', pages_totales: 404, pages_lues: 404, date_debut: '2026-09-17', date_fin: '2026-09-18', date_achat: '2026-07-10', prix_achat: 17.00, ean: '' },
+      { id: 'b8', titre: 'Dirty Air - 1 Throttled', saga: 'Dirty Air', tome: '1', auteur: 'Lauren Asher', maison_edition: 'Hugo Roman', format: 'Broché', genre: 'Romance, Sport', couverture_url: '', resume: 'L’univers impitoyable de la Formule 1 et une romance interdite.', statut: 'terminé', note: 3, avis: 'Bonne lecture d’été.', pages_totales: 442, pages_lues: 442, date_debut: '2026-09-04', date_fin: '2026-09-16', date_achat: '2026-06-18', prix_achat: 17.50, ean: '' },
+      { id: 'b9', titre: 'Windy City - 2 The right move', saga: 'Windy City', tome: '2', auteur: 'Liz Tomforde', maison_edition: 'Hugo Roman', format: 'Broché', genre: 'Romance, Sport', couverture_url: '', resume: 'Une colocation forcée avec un joueur de basket solitaire.', statut: 'terminé', note: 4, avis: 'Ryan Shay est incroyable.', pages_totales: 640, pages_lues: 640, date_debut: '2026-08-31', date_fin: '2026-09-03', date_achat: '2026-08-05', prix_achat: 18.50, ean: '' },
+      { id: 'b10', titre: 'Chestnut Springs - 5 Hopeless', saga: 'Chestnut Springs', tome: '5', auteur: 'Elsie Silver', maison_edition: 'Hugo Roman', format: 'Broché', genre: 'Romance', couverture_url: '', resume: 'Retour au ranch pour le dernier tome.', statut: 'terminé', note: 5, avis: 'Immense coup de cœur !', pages_totales: 464, pages_lues: 464, date_debut: '2026-05-12', date_fin: '2026-05-16', date_achat: '2026-04-28', prix_achat: 17.00, ean: '' },
+      { id: 'b11', titre: 'Bride - 1 Bride', saga: 'Bride', tome: '1', auteur: 'Ali Hazelwood', maison_edition: 'Nox Albin Michel', format: 'Broché', genre: 'Romantasy', couverture_url: '', resume: 'Un mariage arrangé entre une vampire et le chef des loups-garous.', statut: 'terminé', note: 5, avis: 'Dévoré d’une traite !', pages_totales: 496, pages_lues: 496, date_debut: '2025-06-15', date_fin: '2025-06-18', date_achat: '2025-05-30', prix_achat: 21.90, ean: '' },
+      { id: 'b12', titre: "Adeline - 1 L'ombre d'Adeline", saga: 'Adeline', tome: '1', auteur: 'H.D. Carlton', maison_edition: 'Hugo Roman', format: 'Broché', genre: 'Dark Romance', couverture_url: '', resume: 'Entre un manoir mystérieux et un harceleur dangereux.', statut: 'non lu', note: 0, avis: '', pages_totales: 540, pages_lues: 0, date_debut: '', date_fin: '', date_achat: '2026-11-28', prix_achat: 18.00, ean: '' },
+      { id: 'b13', titre: 'Bodyguard - 5 Oscar', saga: 'Bodyguard', tome: '5', auteur: 'Laura S. Wild', maison_edition: 'Hugo Roman', format: 'Broché', genre: 'Romance', couverture_url: '', resume: 'Le dernier tome de la famille Bodyguard.', statut: 'non lu', note: 0, avis: '', pages_totales: 420, pages_lues: 0, date_debut: '', date_fin: '', date_achat: '2026-10-12', prix_achat: 17.00, ean: '' },
+      { id: 'b14', titre: 'Seasons - 4 Un été pour te retrouver', saga: 'Seasons', tome: '4', auteur: 'Morgan Moncomble', maison_edition: 'Hugo Roman', format: 'Broché', genre: 'Romance, Thriller', couverture_url: '', resume: 'Le final tant attendu de la saga Seasons.', statut: 'non lu', note: 0, avis: '', pages_totales: 480, pages_lues: 0, date_debut: '', date_fin: '', date_achat: '2026-12-01', prix_achat: 18.50, ean: '' },
+      { id: 'b15', titre: 'Vancouver Storm - 2 The fake out', saga: 'Vancouver Storm', tome: '2', auteur: 'Stephanie Archer', maison_edition: 'Hugo Roman', format: 'Broché', genre: 'Romance, Sport', couverture_url: '', resume: 'Un faux couple avec le capitaine de l’équipe de hockey.', statut: 'non lu', note: 0, avis: '', pages_totales: 410, pages_lues: 0, date_debut: '', date_fin: '', date_achat: '2026-12-04', prix_achat: 17.00, ean: '' },
+      { id: 'b16', titre: 'Dreamland billionaires - 1 The fine print', saga: 'Dreamland billionaires', tome: '1', auteur: 'Lauren Asher', maison_edition: 'Hugo Roman', format: 'Broché', genre: 'Romance', couverture_url: '', resume: 'Zahra réinvente le parc d’attractions.', statut: 'wishlist', note: 0, avis: '', pages_totales: 448, pages_lues: 0, date_debut: '', date_fin: '', date_achat: '', prix_achat: 17.50, ean: '' },
+      { id: 'b17', titre: 'Love on the brain', saga: '', tome: '', auteur: 'Ali Hazelwood', maison_edition: 'Hauteville', format: 'Broché', genre: 'Romance, Contemporain', couverture_url: '', resume: 'Une neuroscientifique doit collaborer avec son rival.', statut: 'wishlist', note: 0, avis: '', pages_totales: 384, pages_lues: 0, date_debut: '', date_fin: '', date_achat: '', prix_achat: 18.00, ean: '' },
+      { id: 'b18', titre: 'Burning for a Yakuza', saga: '', tome: '', auteur: 'Romy Lynn', maison_edition: 'Addictives', format: 'Broché', genre: 'Dark Romance', couverture_url: '', resume: 'Une passion interdite dans les bas-fonds de Tokyo.', statut: 'dnf', note: 1, avis: 'Abandonné à la page 80.', pages_totales: 390, pages_lues: 80, date_debut: '2026-03-02', date_fin: '', date_achat: '2026-02-14', prix_achat: 15.90, ean: '' }
     ];
 
     /* =========================================================================
@@ -875,7 +958,8 @@
     function loadState() {
       try {
         const b = localStorage.getItem(STORAGE_KEY_BOOKS);
-        state.books = b ? JSON.parse(b) : JSON.parse(JSON.stringify(DEFAULT_BOOKS));
+        const parsed = b ? JSON.parse(b) : JSON.parse(JSON.stringify(DEFAULT_BOOKS));
+        state.books = Array.isArray(parsed) ? parsed.map(normalizeBookFromSheet) : JSON.parse(JSON.stringify(DEFAULT_BOOKS));
         const s = localStorage.getItem(STORAGE_KEY_SETTINGS);
         if (s) state.settings = { ...state.settings, ...JSON.parse(s) };
         if (!state.settings.sheetUrl) state.settings.sheetUrl = DEFAULT_SHEET_URL;
@@ -952,7 +1036,7 @@
           input.value = '';
         } else if (data.status === 'ok' && Array.isArray(data.books)) {
           localStorage.setItem(STORAGE_KEY_PIN, pin);
-          state.books = data.books;
+          state.books = data.books.map(normalizeBookFromSheet);
           state.randomPalList = [];
           state.settings.lastSync = new Date().toISOString();
           saveState();
@@ -995,7 +1079,7 @@
         const res = await fetch(url, {
           method: 'POST',
           headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-          body: JSON.stringify({ action: 'sync', pin: pin, books: state.books })
+          body: JSON.stringify({ action: 'sync', pin: pin, books: state.books.map(normalizeBookFromSheet) })
         });
         const data = await res.json();
         if (data.status === 'unauthorized') {
@@ -1345,7 +1429,7 @@
       const q = state.library.search.toLowerCase().trim();
       let list = state.books.filter(b => {
         if (q) {
-          const hay = `${b.titre} ${b.auteur} ${b.saga || ''} ${b.maison_edition || ''} ${b.ean || ''}`.toLowerCase();
+          const hay = `${b.titre} ${b.auteur} ${b.saga || ''} ${b.maison_edition || ''} ${b.format || ''} ${b.ean || ''}`.toLowerCase();
           if (!hay.includes(q)) return false;
         }
         const tab = state.library.statusTab;
@@ -1502,6 +1586,7 @@
                 <p class="text-xs text-bleuprofond/75 line-clamp-2 mt-1.5">${escapeHtml(b.resume || 'Aucun résumé renseigné.')}</p>
                 <div class="mt-2 flex flex-wrap gap-x-2 gap-y-0.5 text-[10px] text-bleuprofond/60">
                   <span>${b.pages_totales} pages</span>
+                  ${b.format ? `<span>· ${escapeHtml(b.format)}</span>` : ''}
                   ${b.genre ? `<span>· ${escapeHtml(b.genre)}</span>` : ''}
                   ${b.date_fin ? `<span>· Lu le ${formatDateFR(b.date_fin)}</span>` : ''}
                 </div>
@@ -1518,6 +1603,7 @@
                   <th class="px-4 py-3">Titre</th>
                   <th class="px-4 py-3">Auteur</th>
                   <th class="px-4 py-3">Statut</th>
+                  <th class="px-4 py-3">Format</th>
                   <th class="px-4 py-3">Pages</th>
                   <th class="px-4 py-3">Note</th>
                   <th class="px-4 py-3">Fin</th>
@@ -1529,6 +1615,7 @@
                     <td class="px-4 py-3 font-semibold text-bleuprofond max-w-[200px] truncate">${escapeHtml(b.titre)}</td>
                     <td class="px-4 py-3 text-bleuprofond/75 whitespace-nowrap">${escapeHtml(b.auteur)}</td>
                     <td class="px-4 py-3 whitespace-nowrap"><span class="px-2 py-0.5 rounded-full text-[10px] font-semibold ${getStatusBadgeClass(b.statut)}">${getStatusLabel(b.statut)}</span></td>
+                    <td class="px-4 py-3 whitespace-nowrap text-bleuprofond/75">${escapeHtml(b.format || '—')}</td>
                     <td class="px-4 py-3 whitespace-nowrap">${b.pages_totales}</td>
                     <td class="px-4 py-3 whitespace-nowrap">${renderStars(b.note, 'text-xs')}</td>
                     <td class="px-4 py-3 text-bleuprofond/70 whitespace-nowrap">${formatDateFR(b.date_fin)}</td>
@@ -1794,7 +1881,6 @@
         ? state.books.find(b => b.id === bracket.champion)
         : null;
 
-      // Liste filtrée pour le choix manuel
       const manualQuery = (setup.search || '').toLowerCase().trim();
       const manualPool = state.books
         .filter(b => !isSold(b))
@@ -2702,7 +2788,7 @@
         const data = await res.json();
         if (data.status === 'unauthorized') { lockApp('Code PIN incorrect.'); return; }
         if (data.status === 'ok' && Array.isArray(data.books)) {
-          state.books = data.books;
+          state.books = data.books.map(normalizeBookFromSheet);
           state.randomPalList = [];
           state.settings.lastSync = new Date().toISOString();
           saveState();
@@ -2728,7 +2814,7 @@
         const res = await fetch(url, {
           method: 'POST',
           headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-          body: JSON.stringify({ action: 'sync', pin: pin, books: state.books })
+          body: JSON.stringify({ action: 'sync', pin: pin, books: state.books.map(normalizeBookFromSheet) })
         });
         const data = await res.json();
         if (data.status === 'unauthorized') { lockApp('Code PIN incorrect.'); return; }
@@ -2754,7 +2840,7 @@
     }
 
     function exportCSV() {
-      const headers = ['id','titre','saga','auteur','maison_edition','genre','statut','note','pages_totales','pages_lues','date_debut','date_fin','date_achat','prix_achat','ean'];
+      const headers = ['id','titre','saga','auteur','maison_edition','format','genre','statut','note','pages_totales','pages_lues','date_debut','date_fin','date_achat','prix_achat','ean','resume','avis'];
       const rows = state.books.map(b => headers.map(h => `"${String(b[h] ?? '').replace(/"/g, '""')}"`).join(','));
       const blob = new Blob([[headers.join(','), ...rows].join('\n')], { type: 'text/csv;charset=utf-8;' });
       const a = document.createElement('a');
@@ -2772,7 +2858,7 @@
         try {
           const data = JSON.parse(ev.target.result);
           if (Array.isArray(data)) {
-            state.books = data;
+            state.books = data.map(normalizeBookFromSheet);
             state.randomPalList = [];
             saveState();
             autoPushToSheet();
@@ -3159,8 +3245,9 @@
       document.getElementById('isbn-search-results').innerHTML = '';
       document.getElementById('isbn-search-input').value = '';
       if (id) {
-        const b = state.books.find(x => x.id === id);
-        if (!b) return;
+        const raw = state.books.find(x => x.id === id);
+        if (!raw) return;
+        const b = normalizeBookFromSheet(raw);
         document.getElementById('f-id').value = b.id;
         document.getElementById('f-titre').value = b.titre || '';
         document.getElementById('f-auteur').value = b.auteur || '';
@@ -3173,13 +3260,14 @@
         prev.src = getCoverUrl(b);
         document.getElementById('f-statut').value = b.statut || 'non lu';
         document.getElementById('f-genre').value = b.genre || '';
-        document.getElementById('f-note').value = b.note || 0;
+        document.getElementById('f-note').value = String(b.note || 0);
         document.getElementById('f-pages-totales').value = b.pages_totales || 0;
         document.getElementById('f-pages-lues').value = b.pages_lues || 0;
         document.getElementById('f-date-debut').value = b.date_debut || '';
         document.getElementById('f-date-fin').value = b.date_fin || '';
+        document.getElementById('f-format').value = b.format || '';
         document.getElementById('f-date-achat').value = b.date_achat || '';
-        document.getElementById('f-prix-achat').value = b.prix_achat || '';
+        document.getElementById('f-prix-achat').value = (b.prix_achat !== '' && b.prix_achat !== null && b.prix_achat !== undefined) ? b.prix_achat : '';
         document.getElementById('f-resume').value = b.resume || '';
         document.getElementById('f-avis').value = b.avis || '';
         toggleBookEditMode(false);
@@ -3223,27 +3311,44 @@
         return;
       }
       const id = document.getElementById('f-id').value || ('b' + Date.now());
+      const idx = state.books.findIndex(b => b.id === id);
+      const existing = idx >= 0 ? state.books[idx] : {};
+
       const coverUrl = uploadedCoverBase64 || document.getElementById('f-couverture-url').value.trim();
+      const formatVal = document.getElementById('f-format').value.trim();
+      const dateAchatVal = document.getElementById('f-date-achat').value;
+      const rawPrixInput = document.getElementById('f-prix-achat').value;
+      const prixAchatVal = rawPrixInput === '' ? '' : (parseNumberLoose(rawPrixInput) === '' ? '' : parseNumberLoose(rawPrixInput));
+      const noteVal = normalizeNoteValue(document.getElementById('f-note').value);
+      const resumeVal = document.getElementById('f-resume').value.trim();
+
+      // Fusion avec l'existant pour ne JAMAIS vider les colonnes non affichées dans le formulaire
       const bookObj = {
-        id, titre, auteur,
+        ...existing,
+        id,
+        titre,
+        auteur,
         maison_edition: document.getElementById('f-edition').value.trim(),
         saga: document.getElementById('f-saga').value.trim(),
         ean: document.getElementById('f-ean').value.trim(),
         couverture_url: coverUrl,
         statut: document.getElementById('f-statut').value,
         genre: document.getElementById('f-genre').value.trim(),
-        note: Number(document.getElementById('f-note').value) || 0,
+        format: formatVal,
+        note: noteVal,
         pages_totales: Number(document.getElementById('f-pages-totales').value) || 0,
         pages_lues: Number(document.getElementById('f-pages-lues').value) || 0,
         date_debut: document.getElementById('f-date-debut').value,
         date_fin: document.getElementById('f-date-fin').value,
-        date_achat: document.getElementById('f-date-achat').value,
-        prix_achat: Number(document.getElementById('f-prix-achat').value) || 0,
-        resume: document.getElementById('f-resume').value.trim(),
+        date_achat: dateAchatVal,
+        achat: dateAchatVal,
+        prix_achat: prixAchatVal,
+        '€': prixAchatVal,
+        resume: resumeVal,
+        'résumé': resumeVal,
         avis: document.getElementById('f-avis').value.trim()
       };
 
-      const idx = state.books.findIndex(b => b.id === id);
       if (idx >= 0) {
         state.books[idx] = bookObj;
         showToast(`"${titre}" mis à jour.`);
