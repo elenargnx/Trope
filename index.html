@@ -492,8 +492,6 @@
               <option value="vendu"></option>
               <option value="wishlist"></option>
               <option value="emprunté"></option>
-              <option value="prêté"></option>
-              <option value="donné"></option>
             </datalist>
           </div>
           <div>
@@ -703,14 +701,13 @@
       if (!raw || typeof raw !== 'object') return raw;
       const b = { ...raw };
 
+      // Possession (supporte possession et Possession)
+      if (b.possession === undefined && b.Possession !== undefined) b.possession = b.Possession;
+      b.possession = b.possession !== undefined && b.possession !== null ? String(b.possession).trim() : '';
+
       // Format (préserve l'existant)
       if (b.format === undefined && b.Format !== undefined) b.format = b.Format;
       if (b.format === undefined) b.format = '';
-
-      // Possession (supporte possession et Possession)
-      if (b.possession === undefined && b.Possession !== undefined) b.possession = b.Possession;
-      if (b.possession === undefined || b.possession === null) b.possession = '';
-      b.possession = String(b.possession).trim();
 
       // Date d'achat (supporte date_achat et achat)
       const rawAchat = b.date_achat !== undefined && b.date_achat !== '' ? b.date_achat : (b.achat ?? b.Achat ?? '');
@@ -1505,7 +1502,7 @@
           <div class="flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-center w-full min-w-0">
             <div class="relative flex-1 min-w-0">
               <i data-lucide="search" class="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-bleuprofond/45"></i>
-              <input id="lib-search-input" type="text" value="${escapeHtml(state.library.search)}" oninput="state.library.search=this.value; updateLibraryResults();" placeholder="Rechercher un titre, auteur, saga, éditeur, ISBN..." class="w-full pl-10 pr-4 py-2.5 rounded-xl border border-bleugris/40 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-vieuxrose/40" />
+              <input id="lib-search-input" type="text" value="${escapeHtml(state.library.search)}" oninput="state.library.search=this.value; updateLibraryResults();" placeholder="Rechercher un titre, auteur, saga, éditeur, possession, ISBN..." class="w-full pl-10 pr-4 py-2.5 rounded-xl border border-bleugris/40 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-vieuxrose/40" />
             </div>
             <div class="flex items-center justify-center gap-1 bg-vanille p-1 rounded-xl border border-bleugris/30 shrink-0 self-start sm:self-auto">
               <button onclick="state.library.viewMode='galerie'; renderPage();" class="p-2 rounded-lg ${state.library.viewMode==='galerie' ? 'bg-vieuxrose text-vanille' : 'text-bleuprofond/70 hover:bg-poudre/30'}" title="Vue Galerie"><i data-lucide="layout-grid" class="w-4 h-4"></i></button>
@@ -1614,7 +1611,7 @@
       } else {
         resultsEl.innerHTML = `<div class="soft-card overflow-hidden w-full">
           <div class="overflow-x-auto w-full">
-            <table class="w-full min-w-[560px] text-left text-xs">
+            <table class="w-full min-w-[640px] text-left text-xs">
               <thead class="bg-vanille border-b border-bleugris/30 text-bleuprofond/70 uppercase tracking-wider text-[10px]">
                 <tr>
                   <th class="px-4 py-3">Titre</th>
@@ -3084,4 +3081,361 @@
         return;
       }
 
-      const score = (b) => (b.cover ? 1 : 0) + (b.pages > 0 ? 1 : 0) + (b.genre ? 1 : 0) + (b.resume ?
+      const score = (b) => (b.cover ? 1 : 0) + (b.pages > 0 ? 1 : 0) + (b.genre ? 1 : 0) + (b.resume ? 1 : 0);
+      found.sort((a, b) => score(b) - score(a));
+
+      const badgeColor = (src) => {
+        if (src === 'Google Books') return 'bg-bleugris/25 text-bleuprofond';
+        if (src === 'BnF') return 'bg-sauge/30 text-bleuprofond';
+        return 'bg-poudre/60 text-vieuxrose';
+      };
+
+      const checkPill = (ok, label) =>
+        `<span class="px-1.5 py-0.5 rounded text-[9px] font-medium ${ok ? 'bg-sauge/25 text-bleuprofond' : 'bg-gray-100 text-gray-400 line-through'}">${label}</span>`;
+
+      window._lastSearchBooks = found;
+      resultsDiv.innerHTML = statusBar + found.map((b, i) => `
+        <button
+          type="button"
+          onclick="applyFoundBook(${i})"
+          class="w-full text-left flex items-center gap-2.5 p-2 rounded-xl bg-white hover:bg-poudre/30 border border-bleugris/20 transition"
+        >
+          ${b.cover ? `<img src="${b.cover}" class="w-8 h-12 object-cover rounded shrink-0 bg-poudre/20" onerror="this.style.display='none'" />` : `<div class="w-8 h-12 rounded shrink-0 bg-poudre/30 flex items-center justify-center text-[9px] text-vieuxrose/70">Livre</div>`}
+          <div class="min-w-0 flex-1 space-y-1">
+            <div class="flex items-center gap-1.5">
+              <span class="px-1.5 py-0.5 rounded text-[9px] font-semibold shrink-0 ${badgeColor(b.source)}">${escapeHtml(b.source)}</span>
+              <p class="text-xs font-semibold text-bleuprofond truncate">${escapeHtml(b.titre)}</p>
+            </div>
+            <p class="text-[11px] text-bleuprofond/65 truncate">${escapeHtml(b.auteur || 'Auteur inconnu')}${b.edition ? ` · ${escapeHtml(b.edition)}` : ''}${b.pages ? ` · ${b.pages} p.` : ''}</p>
+            <div class="flex flex-wrap gap-1">
+              ${checkPill(!!b.cover, 'Couv')}
+              ${checkPill(b.pages > 0, 'Pages')}
+              ${checkPill(!!b.genre, 'Genre')}
+              ${checkPill(!!b.resume, 'Résumé')}
+            </div>
+          </div>
+          <span class="text-[10px] font-semibold text-vieuxrose shrink-0">Remplir</span>
+        </button>
+      `).join('');
+    }
+
+    function applyFoundBook(index) {
+      const all = window._lastSearchBooks || [];
+      const rawSelected = all[index];
+      if (!rawSelected) return;
+
+      const b = enrichFromAllResults(rawSelected, all);
+      if (b.titre) document.getElementById('f-titre').value = b.titre;
+      if (b.auteur) document.getElementById('f-auteur').value = b.auteur;
+      if (b.edition) document.getElementById('f-edition').value = b.edition;
+      if (b.pages > 0) document.getElementById('f-pages-totales').value = b.pages;
+      if (b.genre) document.getElementById('f-genre').value = b.genre;
+      if (b.resume) document.getElementById('f-resume').value = b.resume;
+      if (b.ean) document.getElementById('f-ean').value = b.ean;
+      if (b.cover) {
+        document.getElementById('f-couverture-url').value = b.cover;
+        const prev = document.getElementById('f-cover-preview');
+        prev.onerror = () => { prev.onerror = null; prev.src = generateCoverSVG(b.titre || 'Livre', b.auteur || ''); };
+        prev.src = getCoverUrl({ couverture_url: b.cover, titre: b.titre, auteur: b.auteur });
+      }
+      updateModalAutoCalcs();
+
+      const resultsDiv = document.getElementById('isbn-search-results');
+      resultsDiv.innerHTML = `<p class="text-xs text-saugeDark font-medium">Infos insérées (${escapeHtml(b._sources.join(' + '))}) ! Vérifie et enregistre.</p>`;
+    }
+
+    async function toggleBarcodeScanner() {
+      const wrapper = document.getElementById('scanner-wrapper');
+      if (!wrapper.classList.contains('hidden')) {
+        await stopBarcodeScanner();
+        return;
+      }
+
+      wrapper.classList.remove('hidden');
+      const status = document.getElementById('scanner-status');
+      status.textContent = 'Ouverture de la caméra...';
+
+      if (typeof Html5Qrcode === 'undefined') {
+        status.textContent = 'Bibliothèque de scan non chargée. Vérifie ta connexion.';
+        return;
+      }
+
+      try {
+        html5QrCodeInstance = new Html5Qrcode('isbn-reader');
+        await html5QrCodeInstance.start(
+          { facingMode: 'environment' },
+          {
+            fps: 10,
+            qrbox: { width: 250, height: 110 },
+            formatsToSupport: [Html5QrcodeSupportedFormats.EAN_13, Html5QrcodeSupportedFormats.EAN_8]
+          },
+          async (decodedText) => {
+            if (navigator.vibrate) navigator.vibrate(100);
+            document.getElementById('isbn-search-input').value = decodedText;
+            await stopBarcodeScanner();
+            searchBookByISBNOrTitle();
+          },
+          () => {}
+        );
+        status.textContent = 'Pointe le code-barres au dos du livre (évite les reflets).';
+      } catch (err) {
+        status.textContent = 'Impossible d’ouvrir la caméra ici. Saisis l’ISBN manuellement.';
+      }
+    }
+
+    async function stopBarcodeScanner() {
+      const wrapper = document.getElementById('scanner-wrapper');
+      if (html5QrCodeInstance) {
+        try {
+          if (html5QrCodeInstance.isScanning) await html5QrCodeInstance.stop();
+          html5QrCodeInstance.clear();
+        } catch (e) {}
+        html5QrCodeInstance = null;
+      }
+      if (wrapper) wrapper.classList.add('hidden');
+    }
+
+    /* =========================================================================
+12. MODALE LIVRE (LECTURE SEULE + BOUTON CRAYON / AJOUT / ÉDITION)
+    ========================================================================= */
+    let uploadedCoverBase64 = '';
+
+    function toggleBookEditMode(isEditing) {
+      const form = document.getElementById('book-form');
+      const editBtn = document.getElementById('btn-edit-mode');
+      const deleteBtn = document.getElementById('f-delete-btn');
+      const saveBtn = document.getElementById('f-save-btn');
+      const cancelBtn = document.getElementById('f-cancel-btn');
+      const uploadLabel = document.getElementById('f-cover-upload-label');
+      const coverUrlWrapper = document.getElementById('f-cover-url-wrapper');
+      const searchBlock = document.getElementById('isbn-search-block');
+      const modalTitle = document.getElementById('book-modal-title');
+      const modalSubtitle = document.getElementById('book-modal-subtitle');
+      const hasId = Boolean(document.getElementById('f-id').value);
+
+      form.querySelectorAll('input, select, textarea').forEach(el => {
+        if (el.id === 'isbn-search-input') {
+          el.disabled = false;
+          return;
+        }
+        if (el.id !== 'f-id') el.disabled = !isEditing;
+        if (!isEditing) {
+          el.classList.add('bg-transparent', 'border-transparent', 'cursor-default', 'px-0');
+          el.classList.remove('bg-white', 'border-bleugris/40', 'px-3.5');
+        } else {
+          el.classList.remove('bg-transparent', 'border-transparent', 'cursor-default', 'px-0');
+          el.classList.add('bg-white', 'border-bleugris/40', 'px-3.5');
+        }
+      });
+
+      if (searchBlock) searchBlock.classList.toggle('hidden', !isEditing);
+      if (modalTitle) {
+        if (!hasId) modalTitle.textContent = 'Ajouter un livre';
+        else modalTitle.textContent = isEditing ? 'Modifier le livre' : 'Fiche du livre';
+      }
+      if (modalSubtitle) {
+        if (!hasId) modalSubtitle.textContent = 'Remplissez ou recherchez votre livre via ISBN / titre';
+        else modalSubtitle.textContent = isEditing ? 'Modifiez les informations puis enregistrez' : 'Cliquez sur le crayon pour modifier ce livre';
+      }
+
+      if (editBtn) editBtn.classList.toggle('hidden', isEditing || !hasId);
+      if (uploadLabel) uploadLabel.classList.toggle('hidden', !isEditing);
+      if (coverUrlWrapper) coverUrlWrapper.classList.toggle('hidden', !isEditing);
+      if (saveBtn) saveBtn.classList.toggle('hidden', !isEditing);
+      if (deleteBtn) {
+        if (isEditing && hasId) {
+          deleteBtn.classList.remove('hidden');
+          deleteBtn.classList.add('inline-flex');
+        } else {
+          deleteBtn.classList.add('hidden');
+          deleteBtn.classList.remove('inline-flex');
+        }
+      }
+      if (cancelBtn) cancelBtn.textContent = isEditing ? 'Annuler' : 'Fermer';
+
+      if (window.lucide) lucide.createIcons();
+    }
+
+    function openBookModal(id = null) {
+      uploadedCoverBase64 = '';
+      document.getElementById('isbn-search-results').innerHTML = '';
+      document.getElementById('isbn-search-input').value = '';
+      if (id) {
+        const raw = state.books.find(x => x.id === id);
+        if (!raw) return;
+        const b = normalizeBookFromSheet(raw);
+        document.getElementById('f-id').value = b.id;
+        document.getElementById('f-titre').value = b.titre || '';
+        document.getElementById('f-auteur').value = b.auteur || '';
+        document.getElementById('f-edition').value = b.maison_edition || '';
+        document.getElementById('f-saga').value = b.saga || '';
+        document.getElementById('f-ean').value = b.ean || '';
+        document.getElementById('f-couverture-url').value = b.couverture_url || '';
+        const prev = document.getElementById('f-cover-preview');
+        prev.onerror = () => { prev.onerror = null; prev.src = generateCoverSVG(b.titre || 'Livre', b.auteur || ''); };
+        prev.src = getCoverUrl(b);
+        document.getElementById('f-statut').value = b.statut || 'non lu';
+        document.getElementById('f-possession').value = b.possession || '';
+        document.getElementById('f-genre').value = b.genre || '';
+        document.getElementById('f-note').value = String(b.note || 0);
+        document.getElementById('f-pages-totales').value = b.pages_totales || 0;
+        document.getElementById('f-pages-lues').value = b.pages_lues || 0;
+        document.getElementById('f-date-debut').value = b.date_debut || '';
+        document.getElementById('f-date-fin').value = b.date_fin || '';
+        document.getElementById('f-format').value = b.format || '';
+        document.getElementById('f-date-achat').value = b.date_achat || '';
+        document.getElementById('f-prix-achat').value = (b.prix_achat !== '' && b.prix_achat !== null && b.prix_achat !== undefined) ? b.prix_achat : '';
+        document.getElementById('f-resume').value = b.resume || '';
+        document.getElementById('f-avis').value = b.avis || '';
+        toggleBookEditMode(false);
+      } else {
+        document.getElementById('book-form').reset();
+        document.getElementById('f-id').value = '';
+        document.getElementById('f-possession').value = 'possédé';
+        document.getElementById('f-cover-preview').src = generateCoverSVG('Nouveau livre', 'Auteur');
+        toggleBookEditMode(true);
+      }
+      updateModalAutoCalcs();
+      const m = document.getElementById('book-modal');
+      m.classList.remove('hidden');
+      m.classList.add('flex');
+      if (window.lucide) lucide.createIcons();
+    }
+
+    async function closeBookModal() {
+      await stopBarcodeScanner();
+      const m = document.getElementById('book-modal');
+      m.classList.add('hidden');
+      m.classList.remove('flex');
+    }
+
+    function updateModalAutoCalcs() {
+      const d1 = document.getElementById('f-date-debut').value;
+      const d2 = document.getElementById('f-date-fin').value;
+      const pages = Number(document.getElementById('f-pages-totales').value) || 0;
+      const dummy = { date_debut: d1, date_fin: d2, pages_totales: pages };
+      const dur = getReadingDurationDays(dummy);
+      const pace = getReadingPacePagesPerDay(dummy);
+      document.getElementById('calc-duree').textContent = dur ? `${dur} j` : '—';
+      document.getElementById('calc-rythme').textContent = pace ? `${pace} p/j` : '—';
+      document.getElementById('calc-temps').textContent = pages ? formatMinutesToHM(estimateReadingMinutes(pages)) : '—';
+    }
+
+    function saveBookFromModal() {
+      const titre = document.getElementById('f-titre').value.trim();
+      const auteur = document.getElementById('f-auteur').value.trim();
+      if (!titre || !auteur) {
+        showToast("Le titre et l'auteur sont obligatoires.", "error");
+        return;
+      }
+      const id = document.getElementById('f-id').value || ('b' + Date.now());
+      const idx = state.books.findIndex(b => b.id === id);
+      const existing = idx >= 0 ? state.books[idx] : {};
+
+      const coverUrl = uploadedCoverBase64 || document.getElementById('f-couverture-url').value.trim();
+      const formatVal = document.getElementById('f-format').value.trim();
+      const possessionVal = document.getElementById('f-possession').value.trim();
+      const dateAchatVal = document.getElementById('f-date-achat').value;
+      const rawPrixInput = document.getElementById('f-prix-achat').value;
+      const prixAchatVal = rawPrixInput === '' ? '' : (parseNumberLoose(rawPrixInput) === '' ? '' : parseNumberLoose(rawPrixInput));
+      const noteVal = normalizeNoteValue(document.getElementById('f-note').value);
+      const resumeVal = document.getElementById('f-resume').value.trim();
+
+      const bookObj = {
+        ...existing,
+        id,
+        titre,
+        auteur,
+        maison_edition: document.getElementById('f-edition').value.trim(),
+        saga: document.getElementById('f-saga').value.trim(),
+        ean: document.getElementById('f-ean').value.trim(),
+        couverture_url: coverUrl,
+        statut: document.getElementById('f-statut').value,
+        possession: possessionVal,
+        genre: document.getElementById('f-genre').value.trim(),
+        format: formatVal,
+        note: noteVal,
+        pages_totales: Number(document.getElementById('f-pages-totales').value) || 0,
+        pages_lues: Number(document.getElementById('f-pages-lues').value) || 0,
+        date_debut: document.getElementById('f-date-debut').value,
+        date_fin: document.getElementById('f-date-fin').value,
+        date_achat: dateAchatVal,
+        achat: dateAchatVal,
+        prix_achat: prixAchatVal,
+        '€': prixAchatVal,
+        resume: resumeVal,
+        'résumé': resumeVal,
+        avis: document.getElementById('f-avis').value.trim()
+      };
+
+      if (idx >= 0) {
+        state.books[idx] = bookObj;
+        showToast(`"${titre}" mis à jour.`);
+      } else {
+        state.books.unshift(bookObj);
+        showToast(`"${titre}" ajouté à votre bibliothèque.`);
+      }
+      saveState();
+      autoPushToSheet();
+      closeBookModal();
+      renderPage();
+    }
+
+    function deleteCurrentBook() {
+      const id = document.getElementById('f-id').value;
+      if (!id) return;
+      state.books = state.books.filter(b => b.id !== id);
+      state.randomPalList = state.randomPalList.filter(b => b.id !== id);
+      saveState();
+      autoPushToSheet();
+      closeBookModal();
+      showToast("Livre supprimé.", "info");
+      renderPage();
+    }
+
+    // Listeners modale
+    document.getElementById('f-cover-file').addEventListener('change', function(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = ev => {
+        uploadedCoverBase64 = ev.target.result;
+        document.getElementById('f-cover-preview').src = uploadedCoverBase64;
+      };
+      reader.readAsDataURL(file);
+    });
+    ['f-date-debut', 'f-date-fin', 'f-pages-totales'].forEach(id => {
+      document.getElementById(id).addEventListener('input', updateModalAutoCalcs);
+    });
+    document.getElementById('f-couverture-url').addEventListener('input', function() {
+      if (this.value.trim()) document.getElementById('f-cover-preview').src = this.value.trim();
+    });
+
+    // Listeners navigation
+    document.querySelectorAll('[data-nav]').forEach(btn => {
+      btn.addEventListener('click', () => navigate(btn.dataset.nav));
+    });
+
+    // Initialisation + vérification automatique du PIN mémorisé
+    loadState();
+    updateSyncStatusUI();
+    navigate('home');
+    const storedPin = getSavedPin();
+    if (storedPin) {
+      unlockWithPin(storedPin);
+    }
+  </script>
+
+  <!-- Enregistrement du Service Worker (PWA) -->
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker
+          .register('./sw.js')
+          .then(() => console.log('Reading Review PWA prête !'))
+          .catch((err) => console.error('Erreur Service Worker :', err));
+      });
+    }
+  </script>
+</body>
+</html>
