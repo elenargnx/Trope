@@ -209,6 +209,46 @@
       width: 100% !important;
       border-radius: 0.75rem;
     }
+
+    /* Calendrier : barres continues multi-jours par semaine */
+    .cal-week {
+      position: relative;
+      display: grid;
+      grid-template-columns: repeat(7, minmax(0, 1fr));
+      border-bottom: 1px solid rgba(169, 183, 198, 0.25);
+    }
+    .cal-week:last-child { border-bottom: none; }
+    .cal-day-cell {
+      border-right: 1px solid rgba(169, 183, 198, 0.2);
+      padding: 0.35rem 0.45rem;
+      min-height: 2rem;
+    }
+    .cal-day-cell:last-child { border-right: none; }
+    .cal-bar {
+      display: flex;
+      align-items: center;
+      gap: 0.35rem;
+      background: rgba(168, 181, 138, 0.22);
+      border: 1px solid rgba(168, 181, 138, 0.55);
+      padding: 0.25rem 0.4rem;
+      margin: 0.15rem 0.2rem;
+      cursor: pointer;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+      min-width: 0;
+    }
+    .cal-bar:hover {
+      border-color: #B46A72;
+      box-shadow: 0 3px 10px rgba(180, 106, 114, 0.18);
+      z-index: 5;
+    }
+    .cal-bar-buy {
+      background: rgba(169, 183, 198, 0.22);
+      border-color: rgba(169, 183, 198, 0.6);
+    }
+    .cal-bar-start { border-top-left-radius: 0.55rem; border-bottom-left-radius: 0.55rem; }
+    .cal-bar-end { border-top-right-radius: 0.55rem; border-bottom-right-radius: 0.55rem; }
+    .cal-bar-cont-left { border-left: 2px dashed rgba(135, 150, 103, 0.6); margin-left: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; }
+    .cal-bar-cont-right { border-right: 2px dashed rgba(135, 150, 103, 0.6); margin-right: 0; border-top-right-radius: 0; border-bottom-right-radius: 0; }
   </style>
 </head>
 <body class="bg-vanille text-bleuprofond min-h-screen antialiased">
@@ -633,7 +673,7 @@
 
   <script>
     /* =========================================================================
-1. URL APPS SCRIPT, CLÉ GOOGLE BOOKS & CLÉS DE STOCKAGE
+       1. URL APPS SCRIPT, CLÉ GOOGLE BOOKS & CLÉS DE STOCKAGE
     ========================================================================= */
     const DEFAULT_SHEET_URL = 'https://script.google.com/macros/s/AKfycbxHP4p1pu6DrCqhBLT7CkXDnSBoB6UPUrL7NClQNuzjy0J2dIQY9fc1VRvPaTkAz4PgIQ/exec';
     const GOOGLE_BOOKS_API_KEY = 'AIzaSyCpnea2fAT4MmcXPiOTC1qEaiQURBD9lfc';
@@ -642,15 +682,24 @@
     const STORAGE_KEY_PIN = 'rr_pin_v1';
     const STORAGE_KEY_BRACKET = 'rr_bracket_v1';
     const STORAGE_KEY_BRACKET_HISTORY = 'rr_bracket_history_v1';
+    const CURRENT_YEAR = new Date().getFullYear();
 
     /* =========================================================================
-2. UTILITAIRES : COUVERTURES, STATUTS, DATES, NORMALISATION, CALCULS
+       2. UTILITAIRES : COUVERTURES, STATUTS, DATES, NORMALISATION, CALCULS
     ========================================================================= */
     const COVER_PALETTES = [
       ['#B46A72', '#FFF7E6'], ['#2D3A47', '#F7C8D3'], ['#A8B58A', '#2D3A47'],
       ['#6E5469', '#FFF7E6'], ['#4F6D7A', '#FFF7E6'], ['#8C4D54', '#F7C8D3'],
       ['#5A6E58', '#FFF7E6'], ['#3D4E60', '#FFF7E6'], ['#C48B9F', '#2D3A47']
     ];
+
+    function getTodayLocalISO() {
+      const d = new Date();
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return `${y}-${m}-${day}`;
+    }
 
     function escapeHtml(str) {
       return String(str || '').replace(/[&<>"']/g, s => ({
@@ -701,39 +750,31 @@
       if (!raw || typeof raw !== 'object') return raw;
       const b = { ...raw };
 
-      // Possession (supporte possession et Possession)
       if (b.possession === undefined && b.Possession !== undefined) b.possession = b.Possession;
       b.possession = b.possession !== undefined && b.possession !== null ? String(b.possession).trim() : '';
 
-      // Format (préserve l'existant)
       if (b.format === undefined && b.Format !== undefined) b.format = b.Format;
       if (b.format === undefined) b.format = '';
 
-      // Date d'achat (supporte date_achat et achat)
       const rawAchat = b.date_achat !== undefined && b.date_achat !== '' ? b.date_achat : (b.achat ?? b.Achat ?? '');
       b.date_achat = normalizeDateForInput(rawAchat);
       b.achat = b.date_achat;
 
-      // Prix d'achat (supporte prix_achat et €)
       const rawPrix = b.prix_achat !== undefined && b.prix_achat !== '' ? b.prix_achat : (b['€'] ?? b.prix ?? b.Prix ?? '');
       const parsedPrix = parseNumberLoose(rawPrix);
       b.prix_achat = parsedPrix === '' ? '' : parsedPrix;
       b['€'] = b.prix_achat;
 
-      // Note (supporte note et Note)
       const rawNote = b.note !== undefined && b.note !== '' ? b.note : (b.Note ?? 0);
       b.note = normalizeNoteValue(rawNote);
 
-      // Résumé (supporte resume et résumé)
       const rawResume = b.resume !== undefined && b.resume !== '' ? b.resume : (b['résumé'] ?? b.Résumé ?? '');
       b.resume = String(rawResume || '');
       b['résumé'] = b.resume;
 
-      // Dates de lecture
       b.date_debut = normalizeDateForInput(b.date_debut);
       b.date_fin = normalizeDateForInput(b.date_fin);
 
-      // Pages
       b.pages_totales = Number(parseNumberLoose(b.pages_totales) || 0);
       b.pages_lues = Number(parseNumberLoose(b.pages_lues) || 0);
 
@@ -888,7 +929,9 @@
       const el = document.createElement('div');
       const bg = type === 'error' ? 'bg-red-700 text-white' : (type === 'info' ? 'bg-bleuprofond text-vanille' : 'bg-saugeDark text-white');
       el.className = `${bg} px-4 py-3 rounded-2xl shadow-lg text-xs font-medium pointer-events-auto animate-reveal flex items-center gap-2`;
-      el.innerHTML = `<span>${msg}</span>`;
+      const span = document.createElement('span');
+      span.textContent = String(msg ?? '');
+      el.appendChild(span);
       container.appendChild(el);
       setTimeout(() => {
         el.style.opacity = '0';
@@ -898,7 +941,7 @@
     }
 
     /* =========================================================================
-3. JEU DE DONNÉES D'EXEMPLE (18 LIVRES)
+       3. JEU DE DONNÉES D'EXEMPLE (18 LIVRES)
     ========================================================================= */
     const DEFAULT_BOOKS = [
       { id: 'b1', titre: 'Dream Harbor - 2 La librairie du Cinnamon Roll', saga: 'Dream Harbor', tome: '2', auteur: 'Laurie Gilmore', maison_edition: 'Hugo Roman', format: 'Broché', genre: 'Romance, Feel-good', couverture_url: '', resume: 'Une librairie cosy, des indices mystérieux laissés entre les pages et une romance automnale irrésistible.', statut: 'en cours', possession: 'possédé', note: 0, avis: '', pages_totales: 361, pages_lues: 108, date_debut: '2026-11-25', date_fin: '', date_achat: '2026-11-10', prix_achat: 17.50, ean: '' },
@@ -922,7 +965,7 @@
     ];
 
     /* =========================================================================
-4. ÉTAT GLOBAL, PIN & PERSISTANCE LOCALSTORAGE
+       4. ÉTAT GLOBAL, PIN & PERSISTANCE LOCALSTORAGE
     ========================================================================= */
     let state = {
       currentPage: 'home',
@@ -947,8 +990,8 @@
       calendar: {
         viewMode: 'mensuel',
         filterMode: 'lesdeux',
-        year: 2026,
-        month: 11
+        year: CURRENT_YEAR,
+        month: new Date().getMonth()
       },
       bracket: null,
       bracketHistory: [],
@@ -999,7 +1042,7 @@
       const el = document.getElementById('sync-status-sidebar');
       if (!el) return;
       if (customText) {
-        el.innerHTML = `<span class="w-2 h-2 rounded-full bg-vieuxrose animate-pulse"></span><span>${customText}</span>`;
+        el.innerHTML = `<span class="w-2 h-2 rounded-full bg-vieuxrose animate-pulse"></span><span>${escapeHtml(customText)}</span>`;
       } else if (state.settings.sheetUrl) {
         el.innerHTML = `<span class="w-2 h-2 rounded-full bg-sauge"></span><span>Google Sheets (protégé)</span>`;
       } else {
@@ -1109,7 +1152,7 @@
     }
 
     /* =========================================================================
-5. NAVIGATION
+       5. NAVIGATION
     ========================================================================= */
     function navigate(page) {
       state.currentPage = page;
@@ -1153,7 +1196,7 @@
     }
 
     /* =========================================================================
-6. PAGE ACCUEIL
+       6. PAGE ACCUEIL
     ========================================================================= */
     function getRandomPalBooks(count = 10) {
       const pal = state.books.filter(b => b.statut === 'non lu' && !isSold(b));
@@ -1171,7 +1214,7 @@
     }
 
     function renderHome(container) {
-      const currentYear = 2026;
+      const currentYear = CURRENT_YEAR;
       const readBooksAll = state.books.filter(isBookRead);
       const readBooksYear = readBooksAll.filter(b => b.date_fin.startsWith(String(currentYear)));
       const goal = Number(state.settings.objectifAnnuel) || 50;
@@ -1188,7 +1231,7 @@
       }
       const randomPalHtml = state.randomPalList.length > 0
         ? state.randomPalList.map(b => `
-            <button type="button" onclick="openBookModal('${b.id}')" class="w-full flex items-center gap-3 p-2 rounded-xl bg-vanille/70 hover:bg-poudre/30 border border-bleugris/20 text-left transition group">
+            <button type="button" onclick="openBookModal('${escapeHtml(b.id)}')" class="w-full flex items-center gap-3 p-2 rounded-xl bg-vanille/70 hover:bg-poudre/30 border border-bleugris/20 text-left transition group">
               <img src="${getCoverUrl(b)}" ${getFallbackCoverAttr(b)} alt="${escapeHtml(b.titre)}" class="w-9 h-14 object-cover rounded-lg shrink-0 bg-poudre/20 shadow-sm" />
               <span class="font-medium text-xs sm:text-sm text-bleuprofond group-hover:text-vieuxrose line-clamp-2 leading-snug">${escapeHtml(b.titre)}</span>
             </button>
@@ -1203,10 +1246,10 @@
         const timeLeft = formatMinutesToHM(estimateReadingMinutes(tot - read));
         return `
           <div class="soft-card p-5 flex flex-col sm:flex-row gap-4 sm:gap-5 items-center sm:items-start">
-            <img src="${getCoverUrl(book)}" ${getFallbackCoverAttr(book)} onclick="openBookModal('${book.id}')" class="book-cover w-24 sm:w-28 shrink-0 cursor-pointer hover:opacity-95 transition" alt="${escapeHtml(book.titre)}" />
+            <img src="${getCoverUrl(book)}" ${getFallbackCoverAttr(book)} onclick="openBookModal('${escapeHtml(book.id)}')" class="book-cover w-24 sm:w-28 shrink-0 cursor-pointer hover:opacity-95 transition" alt="${escapeHtml(book.titre)}" />
             <div class="flex-1 w-full text-center sm:text-left">
               <span class="inline-block px-2.5 py-0.5 rounded-full text-[11px] font-semibold badge-encours mb-2">Lecture en cours</span>
-              <h3 onclick="openBookModal('${book.id}')" class="font-playfair font-bold text-xl text-bleuprofond cursor-pointer hover:text-vieuxrose transition">${escapeHtml(book.titre)}</h3>
+              <h3 onclick="openBookModal('${escapeHtml(book.id)}')" class="font-playfair font-bold text-xl text-bleuprofond cursor-pointer hover:text-vieuxrose transition">${escapeHtml(book.titre)}</h3>
               <p class="font-cormorant italic text-lg text-bleuprofond/75 mb-3">${escapeHtml(book.auteur)}</p>
               <div class="space-y-1.5 mb-3">
                 <div class="flex justify-between text-xs font-medium">
@@ -1223,11 +1266,11 @@
                 <span><strong class="text-bleuprofond">Restant :</strong> ${timeLeft}</span>
               </div>
               <div class="flex flex-wrap justify-center sm:justify-start gap-2">
-                <button onclick="openQuickPageModal('${book.id}')" class="px-4 py-2 rounded-xl bg-vieuxrose hover:bg-vieuxroseDark text-vanille text-xs font-semibold transition flex items-center gap-1.5">
+                <button onclick="openQuickPageModal('${escapeHtml(book.id)}')" class="px-4 py-2 rounded-xl bg-vieuxrose hover:bg-vieuxroseDark text-vanille text-xs font-semibold transition flex items-center gap-1.5">
                   <i data-lucide="bookmark-plus" class="w-3.5 h-3.5"></i>
                   + Mettre à jour la page
                 </button>
-                <button onclick="markBookFinished('${book.id}')" class="px-4 py-2 rounded-xl bg-sauge hover:bg-saugeDark text-white text-xs font-semibold transition flex items-center gap-1.5">
+                <button onclick="markBookFinished('${escapeHtml(book.id)}')" class="px-4 py-2 rounded-xl bg-sauge hover:bg-saugeDark text-white text-xs font-semibold transition flex items-center gap-1.5">
                   <i data-lucide="check-circle-2" class="w-3.5 h-3.5"></i>
                   Marquer comme terminé
                 </button>
@@ -1249,7 +1292,7 @@
             <p class="text-[10px] uppercase tracking-wider font-semibold text-vieuxrose">Suggestion du destin</p>
             <h4 class="font-playfair font-bold text-base text-bleuprofond truncate">${escapeHtml(state.rouletteBook.titre)}</h4>
             <p class="font-cormorant italic text-sm text-bleuprofond/70">${escapeHtml(state.rouletteBook.auteur)} · ${state.rouletteBook.pages_totales} p.</p>
-            <button onclick="openBookModal('${state.rouletteBook.id}')" class="mt-1.5 text-xs font-semibold text-vieuxrose hover:underline">Voir la fiche →</button>
+            <button onclick="openBookModal('${escapeHtml(state.rouletteBook.id)}')" class="mt-1.5 text-xs font-semibold text-vieuxrose hover:underline">Voir la fiche →</button>
           </div>
         </div>
       ` : '';
@@ -1321,7 +1364,7 @@
               </div>
               <div class="grid grid-cols-2 sm:grid-cols-4 gap-4">
                 ${latestRead.map(book => `
-                  <div onclick="openBookModal('${book.id}')" class="soft-card soft-card-hover p-3 cursor-pointer flex flex-col">
+                  <div onclick="openBookModal('${escapeHtml(book.id)}')" class="soft-card soft-card-hover p-3 cursor-pointer flex flex-col">
                     <img src="${getCoverUrl(book)}" ${getFallbackCoverAttr(book)} class="book-cover w-full mb-2.5" alt="${escapeHtml(book.titre)}" />
                     <h4 class="font-playfair font-bold text-sm text-bleuprofond line-clamp-2 leading-snug">${escapeHtml(book.titre)}</h4>
                     <p class="text-[11px] text-bleuprofond/60 truncate mt-0.5">${escapeHtml(book.auteur)}</p>
@@ -1384,7 +1427,7 @@
     function markBookFinished(id) {
       const b = state.books.find(x => x.id === id);
       if (!b) return;
-      const today = new Date().toISOString().slice(0, 10);
+      const today = getTodayLocalISO();
       b.statut = 'terminé';
       b.pages_lues = b.pages_totales;
       if (!b.date_debut) b.date_debut = today;
@@ -1421,7 +1464,7 @@
       const val = Math.max(0, Math.min(Number(b.pages_totales) || 9999, Number(document.getElementById('qp-input').value) || 0));
       b.pages_lues = val;
       if (val >= b.pages_totales && b.pages_totales > 0) {
-        const today = new Date().toISOString().slice(0, 10);
+        const today = getTodayLocalISO();
         b.statut = 'terminé';
         if (!b.date_debut) b.date_debut = today;
         b.date_fin = today;
@@ -1436,7 +1479,7 @@
     }
 
     /* =========================================================================
-7. PAGE BIBLIOTHÈQUE
+       7. PAGE BIBLIOTHÈQUE
     ========================================================================= */
     function getFilteredBooks() {
       const q = state.library.search.toLowerCase().trim();
@@ -1476,6 +1519,12 @@
       const genresSet = new Set();
       state.books.forEach(b => (b.genre || '').split(',').map(g => g.trim()).filter(Boolean).forEach(g => genresSet.add(g)));
       const genres = [...genresSet].sort();
+      const years = [...new Set([
+        String(CURRENT_YEAR),
+        String(CURRENT_YEAR - 1),
+        String(CURRENT_YEAR - 2),
+        ...state.books.map(b => b.date_fin ? b.date_fin.slice(0, 4) : '').filter(Boolean)
+      ])].sort((a, b) => b.localeCompare(a));
 
       const tabs = [
         { id: 'tous', label: 'Tous' },
@@ -1536,9 +1585,7 @@
             </select>
             <select onchange="state.library.annee=this.value; updateLibraryResults();" class="w-full min-w-0 px-3 py-2 rounded-xl border border-bleugris/35 bg-white text-xs">
               <option value="">Toutes années</option>
-              <option value="2026" ${state.library.annee==='2026'?'selected':''}>2026</option>
-              <option value="2025" ${state.library.annee==='2025'?'selected':''}>2025</option>
-              <option value="2024" ${state.library.annee==='2024'?'selected':''}>2024</option>
+              ${years.map(y => `<option value="${y}" ${state.library.annee===y?'selected':''}>${y}</option>`).join('')}
             </select>
             <select onchange="state.library.sort=this.value; updateLibraryResults();" class="w-full min-w-0 px-3 py-2 rounded-xl border border-bleugris/35 bg-white text-xs">
               <option value="recent" ${state.library.sort==='recent'?'selected':''}>Tri : Plus récent</option>
@@ -1573,7 +1620,7 @@
       if (state.library.viewMode === 'galerie') {
         resultsEl.innerHTML = `<div class="lib-grid-galerie w-full">
           ${filtered.map(b => `
-            <div onclick="openBookModal('${b.id}')" class="soft-card soft-card-hover p-2.5 cursor-pointer flex flex-col min-w-0">
+            <div onclick="openBookModal('${escapeHtml(b.id)}')" class="soft-card soft-card-hover p-2.5 cursor-pointer flex flex-col min-w-0">
               <img src="${getCoverUrl(b)}" ${getFallbackCoverAttr(b)} class="book-cover w-full mb-2" alt="${escapeHtml(b.titre)}" />
               <h4 class="font-playfair font-bold text-xs sm:text-sm text-bleuprofond line-clamp-2 leading-snug break-words">${escapeHtml(b.titre)}</h4>
               <p class="text-[11px] text-bleuprofond/60 truncate mt-0.5">${escapeHtml(b.auteur)}</p>
@@ -1587,7 +1634,7 @@
       } else if (state.library.viewMode === 'cartes') {
         resultsEl.innerHTML = `<div class="lib-grid-cartes w-full">
           ${filtered.map(b => `
-            <div onclick="openBookModal('${b.id}')" class="soft-card soft-card-hover p-3.5 cursor-pointer flex gap-3 sm:gap-4 min-w-0">
+            <div onclick="openBookModal('${escapeHtml(b.id)}')" class="soft-card soft-card-hover p-3.5 cursor-pointer flex gap-3 sm:gap-4 min-w-0">
               <img src="${getCoverUrl(b)}" ${getFallbackCoverAttr(b)} class="book-cover w-20 sm:w-24 shrink-0 self-start" alt="${escapeHtml(b.titre)}" />
               <div class="flex-1 min-w-0">
                 <div class="flex items-start justify-between gap-2 flex-wrap">
@@ -1626,7 +1673,7 @@
               </thead>
               <tbody class="divide-y divide-bleugris/20">
                 ${filtered.map(b => `
-                  <tr onclick="openBookModal('${b.id}')" class="hover:bg-poudre/20 cursor-pointer transition">
+                  <tr onclick="openBookModal('${escapeHtml(b.id)}')" class="hover:bg-poudre/20 cursor-pointer transition">
                     <td class="px-4 py-3 font-semibold text-bleuprofond max-w-[200px] truncate">${escapeHtml(b.titre)}</td>
                     <td class="px-4 py-3 text-bleuprofond/75 whitespace-nowrap">${escapeHtml(b.auteur)}</td>
                     <td class="px-4 py-3 whitespace-nowrap"><span class="px-2 py-0.5 rounded-full text-[10px] font-semibold ${getStatusBadgeClass(b.statut)}">${getStatusLabel(b.statut)}</span></td>
@@ -1662,7 +1709,7 @@
     }
 
     function getBracketPool(source) {
-      const year = String(new Date().getFullYear());
+      const year = String(CURRENT_YEAR);
       if (source === 'pal') return state.books.filter(b => b.statut === 'non lu' && !isSold(b));
       if (source === 'read_year') return state.books.filter(b => b.statut === 'terminé' && b.date_fin && b.date_fin.startsWith(year));
       if (source === 'read_all') return state.books.filter(b => b.statut === 'terminé');
@@ -1681,7 +1728,42 @@
         }
         setup.selectedIds.push(bookId);
       }
-      renderPage();
+      updateBracketManualList();
+    }
+
+    function updateBracketManualList() {
+      const listEl = document.getElementById('bracket-manual-list');
+      const countEl = document.getElementById('bracket-manual-count');
+      if (!listEl) return;
+
+      const setup = state.bracketSetup;
+      const manualQuery = (setup.search || '').toLowerCase().trim();
+      const manualPool = state.books
+        .filter(b => !isSold(b))
+        .filter(b => !manualQuery || `${b.titre} ${b.auteur} ${b.saga || ''}`.toLowerCase().includes(manualQuery));
+
+      if (countEl) {
+        countEl.textContent = `${setup.selectedIds.length} / ${setup.size} sélectionnés`;
+        countEl.className = `px-3 py-1.5 rounded-full text-xs font-semibold ${setup.selectedIds.length === setup.size ? 'bg-sauge/30 text-saugeDark' : 'bg-poudre/60 text-vieuxrose'}`;
+      }
+
+      listEl.innerHTML = manualPool.map(b => {
+        const selected = setup.selectedIds.includes(b.id);
+        return `
+          <button
+            type="button"
+            onclick="toggleBracketManualBook('${escapeHtml(b.id)}')"
+            class="flex items-center gap-2.5 p-2 rounded-xl border text-left transition ${selected ? 'border-vieuxrose bg-poudre/35 ring-1 ring-vieuxrose' : 'border-bleugris/25 bg-white hover:border-vieuxrose/50'}"
+          >
+            <img src="${getCoverUrl(b)}" ${getFallbackCoverAttr(b)} class="w-8 h-12 object-cover rounded shrink-0 bg-poudre/20" alt="" />
+            <div class="min-w-0 flex-1">
+              <p class="text-xs font-semibold text-bleuprofond truncate">${escapeHtml(b.titre)}</p>
+              <p class="text-[10px] text-bleuprofond/60 truncate">${escapeHtml(b.auteur || '')}</p>
+            </div>
+            <span class="w-5 h-5 rounded-full flex items-center justify-center text-[10px] shrink-0 ${selected ? 'bg-vieuxrose text-vanille' : 'border border-bleugris/40 text-transparent'}">✓</span>
+          </button>
+        `;
+      }).join('');
     }
 
     function startTournamentFromSetup() {
@@ -1724,7 +1806,7 @@
 
       const labelSource = setup.mode === 'manual' ? 'Sélection manuelle'
         : setup.source === 'pal' ? 'Ma PAL'
-        : setup.source === 'read_year' ? `Lectures ${new Date().getFullYear()}`
+        : setup.source === 'read_year' ? `Lectures ${CURRENT_YEAR}`
         : setup.source === 'read_all' ? 'Tous mes lus' : 'Bibliothèque';
 
       saveBracketState({
@@ -1824,9 +1906,9 @@
         return;
       }
       showToast('Génération de la photo de l’arbre...', 'info');
+      const prevOverflow = target.style.overflow;
+      const prevWidth = target.style.width;
       try {
-        const prevOverflow = target.style.overflow;
-        const prevWidth = target.style.width;
         target.style.overflow = 'visible';
         target.style.width = target.scrollWidth + 'px';
 
@@ -1837,9 +1919,6 @@
           allowTaint: false
         });
 
-        target.style.overflow = prevOverflow;
-        target.style.width = prevWidth;
-
         const link = document.createElement('a');
         const safeName = ((state.bracket && state.bracket.title) || 'book-bracket')
           .toLowerCase().replace(/[^a-z0-9]+/g, '-');
@@ -1849,6 +1928,9 @@
         showToast('Photo PNG enregistrée !');
       } catch (err) {
         showToast('Impossible de générer l’image ici (couvertures externes bloquées).', 'error');
+      } finally {
+        target.style.overflow = prevOverflow;
+        target.style.width = prevWidth;
       }
     }
 
@@ -1897,44 +1979,21 @@
         ? state.books.find(b => b.id === bracket.champion)
         : null;
 
-      const manualQuery = (setup.search || '').toLowerCase().trim();
-      const manualPool = state.books
-        .filter(b => !isSold(b))
-        .filter(b => !manualQuery || `${b.titre} ${b.auteur} ${b.saga || ''}`.toLowerCase().includes(manualQuery));
-
       const manualPickerHtml = setup.mode === 'manual' ? `
         <div class="mt-4 pt-4 border-t border-bleugris/25 space-y-3">
           <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <input
               type="text"
               value="${escapeHtml(setup.search)}"
-              oninput="state.bracketSetup.search=this.value; renderPage();"
+              oninput="state.bracketSetup.search=this.value; updateBracketManualList();"
               placeholder="Rechercher un livre à ajouter..."
               class="flex-1 px-3 py-2 rounded-xl border border-bleugris/40 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-vieuxrose/40"
             />
-            <span class="px-3 py-1.5 rounded-full text-xs font-semibold ${setup.selectedIds.length === setup.size ? 'bg-sauge/30 text-saugeDark' : 'bg-poudre/60 text-vieuxrose'}">
+            <span id="bracket-manual-count" class="px-3 py-1.5 rounded-full text-xs font-semibold ${setup.selectedIds.length === setup.size ? 'bg-sauge/30 text-saugeDark' : 'bg-poudre/60 text-vieuxrose'}">
               ${setup.selectedIds.length} / ${setup.size} sélectionnés
             </span>
           </div>
-          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-64 overflow-y-auto pr-1">
-            ${manualPool.map(b => {
-              const selected = setup.selectedIds.includes(b.id);
-              return `
-                <button
-                  type="button"
-                  onclick="toggleBracketManualBook('${b.id}')"
-                  class="flex items-center gap-2.5 p-2 rounded-xl border text-left transition ${selected ? 'border-vieuxrose bg-poudre/35 ring-1 ring-vieuxrose' : 'border-bleugris/25 bg-white hover:border-vieuxrose/50'}"
-                >
-                  <img src="${getCoverUrl(b)}" ${getFallbackCoverAttr(b)} class="w-8 h-12 object-cover rounded shrink-0 bg-poudre/20" alt="" />
-                  <div class="min-w-0 flex-1">
-                    <p class="text-xs font-semibold text-bleuprofond truncate">${escapeHtml(b.titre)}</p>
-                    <p class="text-[10px] text-bleuprofond/60 truncate">${escapeHtml(b.auteur || '')}</p>
-                  </div>
-                  <span class="w-5 h-5 rounded-full flex items-center justify-center text-[10px] shrink-0 ${selected ? 'bg-vieuxrose text-vanille' : 'border border-bleugris/40 text-transparent'}">✓</span>
-                </button>
-              `;
-            }).join('')}
-          </div>
+          <div id="bracket-manual-list" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-64 overflow-y-auto pr-1"></div>
         </div>
       ` : '';
 
@@ -1967,7 +2026,7 @@
               ${setup.mode === 'random' ? `
                 <select onchange="state.bracketSetup.source=this.value;" class="px-3 py-2 rounded-xl border border-bleugris/40 bg-white text-xs font-medium text-bleuprofond">
                   <option value="pal" ${setup.source==='pal'?'selected':''}>Ma PAL (Non lus)</option>
-                  <option value="read_year" ${setup.source==='read_year'?'selected':''}>Lus en ${new Date().getFullYear()}</option>
+                  <option value="read_year" ${setup.source==='read_year'?'selected':''}>Lus en ${CURRENT_YEAR}</option>
                   <option value="read_all" ${setup.source==='read_all'?'selected':''}>Tous mes lus</option>
                   <option value="all" ${setup.source==='all'?'selected':''}>Bibliothèque</option>
                 </select>
@@ -2009,7 +2068,7 @@
           <div id="bracket-capture-zone" class="soft-card p-5 overflow-x-auto bg-vanille/40">
             ${championBook ? `
               <div class="p-4 mb-5 rounded-2xl bg-gradient-to-r from-poudre/45 via-vanille to-sauge/25 border border-sauge flex flex-col sm:flex-row items-center gap-4">
-                <img src="${getCoverUrl(championBook)}" ${getFallbackCoverAttr(championBook)} onclick="openBookModal('${championBook.id}')" class="book-cover w-20 shrink-0 cursor-pointer" alt="${escapeHtml(championBook.titre)}" />
+                <img src="${getCoverUrl(championBook)}" ${getFallbackCoverAttr(championBook)} onclick="openBookModal('${escapeHtml(championBook.id)}')" class="book-cover w-20 shrink-0 cursor-pointer" alt="${escapeHtml(championBook.titre)}" />
                 <div class="text-center sm:text-left flex-1">
                   <p class="text-[11px] uppercase tracking-widest font-bold text-saugeDark flex items-center justify-center sm:justify-start gap-1.5">
                     <i data-lucide="crown" class="w-4 h-4"></i> Grand gagnant — ${escapeHtml(bracket.title || '')}
@@ -2017,7 +2076,7 @@
                   <h4 class="font-playfair font-bold text-2xl text-bleuprofond mt-0.5">${escapeHtml(championBook.titre)}</h4>
                   <p class="font-cormorant italic text-lg text-bleuprofond/75">${escapeHtml(championBook.auteur || '')}</p>
                 </div>
-                <button onclick="openBookModal('${championBook.id}')" class="px-4 py-2 rounded-xl bg-sauge hover:bg-saugeDark text-white text-xs font-semibold transition">
+                <button onclick="openBookModal('${escapeHtml(championBook.id)}')" class="px-4 py-2 rounded-xl bg-sauge hover:bg-saugeDark text-white text-xs font-semibold transition">
                   Voir la fiche
                 </button>
               </div>
@@ -2034,9 +2093,9 @@
                       const canPick = Boolean(m.a && m.b);
                       return `
                         <div class="p-2 rounded-2xl bg-vanille border border-bleugris/25 space-y-1.5 shadow-sm">
-                          ${renderBracketSlot(m.a, m.winner && m.winner === m.a, !canPick, `pickBracketWinner(${rIdx}, ${mIdx}, '${m.a}')`)}
+                          ${renderBracketSlot(m.a, m.winner && m.winner === m.a, !canPick, `pickBracketWinner(${rIdx}, ${mIdx}, '${escapeHtml(m.a || '')}')`)}
                           <div class="text-center text-[10px] font-bold text-bleuprofond/40 uppercase tracking-widest">vs</div>
-                          ${renderBracketSlot(m.b, m.winner && m.winner === m.b, !canPick, `pickBracketWinner(${rIdx}, ${mIdx}, '${m.b}')`)}
+                          ${renderBracketSlot(m.b, m.winner && m.winner === m.b, !canPick, `pickBracketWinner(${rIdx}, ${mIdx}, '${escapeHtml(m.b || '')}')`)}
                         </div>
                       `;
                     }).join('')}
@@ -2074,7 +2133,7 @@
                       <h4 class="font-playfair font-bold text-base text-bleuprofond truncate">${escapeHtml(h.title || 'Tournoi')}</h4>
                       <p class="text-[11px] text-bleuprofond/60">${formatDateFR(dateStr)} · ${h.size} livres</p>
                     </div>
-                    <button onclick="deleteArchivedBracket('${h.id}')" class="p-1.5 rounded-lg hover:bg-red-50 text-red-500 transition" title="Supprimer">
+                    <button onclick="deleteArchivedBracket('${escapeHtml(h.id)}')" class="p-1.5 rounded-lg hover:bg-red-50 text-red-500 transition" title="Supprimer">
                       <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
                     </button>
                   </div>
@@ -2087,7 +2146,7 @@
                       </div>
                     </div>
                   ` : ''}
-                  <button onclick="loadArchivedBracket('${h.id}')" class="w-full py-2 rounded-xl border border-bleugris/40 bg-white hover:border-vieuxrose text-xs font-semibold text-bleuprofond transition">
+                  <button onclick="loadArchivedBracket('${escapeHtml(h.id)}')" class="w-full py-2 rounded-xl border border-bleugris/40 bg-white hover:border-vieuxrose text-xs font-semibold text-bleuprofond transition">
                     Revoir l’arbre / Télécharger PNG
                   </button>
                 </div>
@@ -2106,12 +2165,144 @@
         ${bracketHtml}
         ${historyHtml}
       `;
+
+      if (setup.mode === 'manual') updateBracketManualList();
     }
 
     /* =========================================================================
-8. PAGE CALENDRIER & STATS D'ACHATS (hors vendus)
+       8. PAGE CALENDRIER (BARRES CONTINUES) & STATS D'ACHATS (hors vendus)
     ========================================================================= */
     const MONTHS_FR = ['Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin', 'Juillet', 'Août', 'Septembre', 'Octobre', 'Novembre', 'Décembre'];
+
+    function buildMonthlyCalendarGrid(year, month, filterMode) {
+      const firstDay = new Date(year, month, 1);
+      const startOffset = (firstDay.getDay() + 6) % 7; // Lundi = 0
+      const daysInMonth = new Date(year, month + 1, 0).getDate();
+      const totalCells = Math.ceil((startOffset + daysInMonth) / 7) * 7;
+
+      const toISO = (y, m, d) => `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+      const weeksHtml = [];
+
+      for (let w = 0; w < totalCells / 7; w++) {
+        const weekDates = [];
+        for (let d = 0; d < 7; d++) {
+          const dayNum = w * 7 + d - startOffset + 1;
+          if (dayNum >= 1 && dayNum <= daysInMonth) {
+            weekDates.push({ dayNum, dateStr: toISO(year, month, dayNum) });
+          } else {
+            weekDates.push({ dayNum: null, dateStr: null });
+          }
+        }
+
+        const validDates = weekDates.filter(x => x.dateStr);
+        const weekStart = validDates[0]?.dateStr;
+        const weekEnd = validDates[validDates.length - 1]?.dateStr;
+
+        const events = [];
+        if (weekStart && weekEnd) {
+          if (filterMode === 'lectures' || filterMode === 'lesdeux') {
+            state.books.filter(isBookRead).forEach(b => {
+              if (b.date_debut <= weekEnd && b.date_fin >= weekStart) {
+                const startCol = Math.max(0, weekDates.findIndex(x => x.dateStr && x.dateStr >= b.date_debut));
+                let endCol = 6;
+                for (let c = 6; c >= 0; c--) {
+                  if (weekDates[c].dateStr && weekDates[c].dateStr <= b.date_fin) { endCol = c; break; }
+                }
+                events.push({
+                  type: 'read',
+                  book: b,
+                  startCol,
+                  endCol,
+                  contLeft: b.date_debut < weekStart,
+                  contRight: b.date_fin > weekEnd
+                });
+              }
+            });
+          }
+          if (filterMode === 'achats' || filterMode === 'lesdeux') {
+            state.books.filter(b => b.date_achat && !isSold(b)).forEach(b => {
+              const col = weekDates.findIndex(x => x.dateStr === b.date_achat);
+              if (col >= 0) {
+                events.push({
+                  type: 'buy',
+                  book: b,
+                  startCol: col,
+                  endCol: col,
+                  contLeft: false,
+                  contRight: false
+                });
+              }
+            });
+          }
+        }
+
+        events.sort((a, b) => a.startCol - b.startCol || (b.endCol - b.startCol) - (a.endCol - a.startCol));
+        const lanes = [];
+        events.forEach(ev => {
+          let laneIdx = lanes.findIndex(lastEnd => lastEnd < ev.startCol);
+          if (laneIdx === -1) {
+            laneIdx = lanes.length;
+            lanes.push(ev.endCol);
+          } else {
+            lanes[laneIdx] = ev.endCol;
+          }
+          ev.lane = laneIdx;
+        });
+
+        const dayHeaders = weekDates.map(wd => `
+          <div class="cal-day-cell ${wd.dayNum ? 'cursor-pointer hover:bg-poudre/20' : 'bg-vanille/40'}" ${wd.dateStr ? `onclick="openDayModal('${wd.dateStr}')"` : ''}>
+            ${wd.dayNum ? `<span class="text-[11px] font-semibold text-bleuprofond/70">${wd.dayNum}</span>` : ''}
+          </div>
+        `).join('');
+
+        const barsHtml = lanes.map((_, laneIdx) => {
+          const laneEvents = events.filter(e => e.lane === laneIdx);
+          return `
+            <div class="grid grid-cols-7 col-span-7">
+              ${laneEvents.map(ev => {
+                const colStart = ev.startCol + 1;
+                const colEnd = ev.endCol + 2;
+                const cls = [
+                  'cal-bar',
+                  ev.type === 'buy' ? 'cal-bar-buy' : '',
+                  ev.contLeft ? 'cal-bar-cont-left' : 'cal-bar-start',
+                  ev.contRight ? 'cal-bar-cont-right' : 'cal-bar-end'
+                ].join(' ');
+                return `
+                  <div
+                    class="${cls}"
+                    style="grid-column: ${colStart} / ${colEnd};"
+                    onclick="openBookModal('${escapeHtml(ev.book.id)}')"
+                    title="${escapeHtml(ev.book.titre)}"
+                  >
+                    <img src="${getCoverUrl(ev.book)}" ${getFallbackCoverAttr(ev.book)} class="w-5 h-7 object-cover rounded shrink-0 bg-poudre/20" alt="" />
+                    <span class="text-[10px] font-semibold text-bleuprofond truncate">${escapeHtml(ev.book.titre)}</span>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          `;
+        }).join('');
+
+        weeksHtml.push(`
+          <div class="cal-week">
+            ${dayHeaders}
+            ${barsHtml}
+          </div>
+        `);
+      }
+
+      return `
+        <div class="overflow-x-auto">
+          <div class="min-w-[680px] border border-bleugris/25 rounded-2xl overflow-hidden bg-creamCard/70">
+            <div class="grid grid-cols-7 bg-vanille/70 border-b border-bleugris/25 text-center text-[10px] font-semibold uppercase tracking-wider text-bleuprofond/60 py-2">
+              <div>Lun</div><div>Mar</div><div>Mer</div><div>Jeu</div><div>Ven</div><div>Sam</div><div>Dim</div>
+            </div>
+            ${weeksHtml.join('')}
+          </div>
+        </div>
+      `;
+    }
 
     function renderCalendar(container) {
       const { year, month, viewMode, filterMode } = state.calendar;
@@ -2125,41 +2316,13 @@
 
       let calGridHtml = '';
       if (viewMode === 'mensuel') {
-        const firstDay = new Date(year, month, 1);
-        const startDay = (firstDay.getDay() + 6) % 7;
-        const daysInMonth = new Date(year, month + 1, 0).getDate();
-
-        const dayCells = [];
-        for (let i = 0; i < startDay; i++) dayCells.push(`<div class="h-20 sm:h-24 rounded-xl bg-vanille/40"></div>`);
-        for (let d = 1; d <= daysInMonth; d++) {
-          const dateStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-          const readOnDay = (filterMode === 'lectures' || filterMode === 'lesdeux')
-            ? state.books.filter(b => (b.date_debut === dateStr || b.date_fin === dateStr)) : [];
-          const boughtOnDay = (filterMode === 'achats' || filterMode === 'lesdeux')
-            ? state.books.filter(b => b.date_achat === dateStr && !isSold(b)) : [];
-
-          const hasItems = readOnDay.length > 0 || boughtOnDay.length > 0;
-          dayCells.push(`
-            <div onclick="openDayModal('${dateStr}')" class="h-20 sm:h-24 p-1.5 rounded-xl border ${hasItems ? 'border-vieuxrose/40 bg-white cursor-pointer hover:shadow-sm' : 'border-bleugris/20 bg-creamCard/70'} flex flex-col overflow-hidden transition">
-              <span class="text-[11px] font-semibold text-bleuprofond/70">${d}</span>
-              <div class="flex flex-wrap gap-1 mt-1 overflow-hidden">
-                ${readOnDay.slice(0, 2).map(b => `<span class="px-1.5 py-0.5 rounded text-[9px] font-semibold bg-sauge/30 text-bleuprofond truncate max-w-full" title="${escapeHtml(b.titre)}">📖 ${escapeHtml(b.titre.slice(0, 8))}</span>`).join('')}
-                ${boughtOnDay.slice(0, 2).map(b => `<span class="px-1.5 py-0.5 rounded text-[9px] font-semibold bg-bleugris/35 text-bleuprofond truncate max-w-full" title="${escapeHtml(b.titre)}">🛍 ${escapeHtml(b.titre.slice(0, 8))}</span>`).join('')}
-              </div>
-            </div>
-          `);
-        }
-
         calGridHtml = `
           <div class="flex items-center justify-between mb-4">
             <button onclick="changeCalendarMonth(-1)" class="p-2 rounded-xl border border-bleugris/30 hover:bg-poudre/30"><i data-lucide="chevron-left" class="w-4 h-4"></i></button>
             <h3 class="font-playfair font-bold text-xl text-vieuxrose">${MONTHS_FR[month]} ${year}</h3>
             <button onclick="changeCalendarMonth(1)" class="p-2 rounded-xl border border-bleugris/30 hover:bg-poudre/30"><i data-lucide="chevron-right" class="w-4 h-4"></i></button>
           </div>
-          <div class="grid grid-cols-7 gap-1.5 text-center text-[10px] font-semibold uppercase tracking-wider text-bleuprofond/60 mb-1.5">
-            <div>Lun</div><div>Mar</div><div>Mer</div><div>Jeu</div><div>Ven</div><div>Sam</div><div>Dim</div>
-          </div>
-          <div class="grid grid-cols-7 gap-1.5">${dayCells.join('')}</div>
+          ${buildMonthlyCalendarGrid(year, month, filterMode)}
         `;
       } else {
         const monthsCards = MONTHS_FR.map((mName, idx) => {
@@ -2190,7 +2353,7 @@
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
           <div>
             <h2 class="font-playfair font-bold text-3xl text-bleuprofond">Calendrier</h2>
-            <p class="font-cormorant italic text-lg text-bleuprofond/70">Suivez vos lectures et vos achats au fil des jours</p>
+            <p class="font-cormorant italic text-lg text-bleuprofond/70">Suivez vos lectures terminées et vos achats au fil des jours</p>
           </div>
           <div class="flex flex-wrap gap-2">
             <div class="flex bg-creamCard border border-bleugris/35 p-1 rounded-xl">
@@ -2272,7 +2435,7 @@
     }
 
     function openDayModal(dateStr) {
-      const read = state.books.filter(b => b.date_debut === dateStr || b.date_fin === dateStr);
+      const read = state.books.filter(b => isBookRead(b) && b.date_debut <= dateStr && b.date_fin >= dateStr);
       const bought = state.books.filter(b => b.date_achat === dateStr && !isSold(b));
       if (read.length === 0 && bought.length === 0) return;
 
@@ -2280,15 +2443,15 @@
       const body = document.getElementById('day-modal-body');
       let html = '';
       if (read.length) {
-        html += `<p class="text-xs font-semibold uppercase tracking-wider text-saugeDark">Lectures</p>` +
-          read.map(b => `<div onclick="closeDayModal(); openBookModal('${b.id}')" class="p-3 rounded-xl bg-vanille flex items-center gap-3 cursor-pointer hover:bg-poudre/30">
+        html += `<p class="text-xs font-semibold uppercase tracking-wider text-saugeDark">Lectures terminées</p>` +
+          read.map(b => `<div onclick="closeDayModal(); openBookModal('${escapeHtml(b.id)}')" class="p-3 rounded-xl bg-vanille flex items-center gap-3 cursor-pointer hover:bg-poudre/30">
             <img src="${getCoverUrl(b)}" ${getFallbackCoverAttr(b)} class="book-cover w-10" />
-            <div><p class="font-semibold text-sm">${escapeHtml(b.titre)}</p><p class="text-xs text-bleuprofond/65">${b.date_debut===dateStr?'Début':''}${b.date_fin===dateStr?' Fin':''}</p></div>
+            <div><p class="font-semibold text-sm">${escapeHtml(b.titre)}</p><p class="text-xs text-bleuprofond/65">Du ${formatDateFR(b.date_debut)} au ${formatDateFR(b.date_fin)}</p></div>
           </div>`).join('');
       }
       if (bought.length) {
         html += `<p class="text-xs font-semibold uppercase tracking-wider text-bleuprofond/70 mt-3">Achats</p>` +
-          bought.map(b => `<div onclick="closeDayModal(); openBookModal('${b.id}')" class="p-3 rounded-xl bg-vanille flex items-center gap-3 cursor-pointer hover:bg-poudre/30">
+          bought.map(b => `<div onclick="closeDayModal(); openBookModal('${escapeHtml(b.id)}')" class="p-3 rounded-xl bg-vanille flex items-center gap-3 cursor-pointer hover:bg-poudre/30">
             <img src="${getCoverUrl(b)}" ${getFallbackCoverAttr(b)} class="book-cover w-10" />
             <div><p class="font-semibold text-sm">${escapeHtml(b.titre)}</p><p class="text-xs text-bleuprofond/65">${b.prix_achat ? b.prix_achat + ' €' : 'Acheté'}</p></div>
           </div>`).join('');
@@ -2306,13 +2469,14 @@
     }
 
     /* =========================================================================
-9. PAGE STATISTIQUES (ENRICHIE)
+       9. PAGE STATISTIQUES (ENRICHIE)
     ========================================================================= */
     function renderStats(container) {
-      const currentYear = 2026;
+      const currentYear = CURRENT_YEAR;
+      const prevYear = currentYear - 1;
       const readAll = state.books.filter(isBookRead);
       const readYear = readAll.filter(b => b.date_fin.startsWith(String(currentYear)));
-      const read2025 = readAll.filter(b => b.date_fin.startsWith('2025'));
+      const readPrevYear = readAll.filter(b => b.date_fin.startsWith(String(prevYear)));
 
       const goal = Number(state.settings.objectifAnnuel) || 50;
       const goalPct = Math.min(100, Math.round((readYear.length / goal) * 100));
@@ -2427,7 +2591,7 @@
         'Vendus': state.books.filter(isSold).length
       };
 
-      const compareYears = ['2024', '2025', '2026'];
+      const compareYears = [String(currentYear - 2), String(prevYear), String(currentYear)];
       const yearlyStats = compareYears.map(y => {
         const list = readAll.filter(b => b.date_fin.startsWith(y));
         const pages = list.reduce((s, b) => s + (Number(b.pages_totales) || 0), 0);
@@ -2449,7 +2613,7 @@
             </div>
             <div class="space-y-2 max-h-80 overflow-y-auto pr-1">
               ${list.length > 0 ? list.map(b => `
-                <button type="button" onclick="openBookModal('${b.id}')" class="w-full flex items-center gap-2 p-1.5 rounded-xl bg-white hover:bg-poudre/25 border border-bleugris/15 text-left transition">
+                <button type="button" onclick="openBookModal('${escapeHtml(b.id)}')" class="w-full flex items-center gap-2 p-1.5 rounded-xl bg-white hover:bg-poudre/25 border border-bleugris/15 text-left transition">
                   <img src="${getCoverUrl(b)}" ${getFallbackCoverAttr(b)} alt="" class="w-8 h-12 object-cover rounded shrink-0 bg-poudre/20" />
                   <div class="min-w-0 flex-1">
                     <p class="text-[11px] font-semibold text-bleuprofond truncate">${escapeHtml(b.titre)}</p>
@@ -2477,7 +2641,7 @@
           <div class="soft-card p-5">
             <p class="text-xs uppercase tracking-wider text-bleuprofond/60">Lectures ${currentYear}</p>
             <p class="font-playfair font-bold text-3xl text-bleuprofond mt-1">${readYear.length}</p>
-            <p class="text-[11px] text-bleuprofond/60 mt-1">2025 : ${read2025.length} · Obj. ${goalPct}%</p>
+            <p class="text-[11px] text-bleuprofond/60 mt-1">${prevYear} : ${readPrevYear.length} · Obj. ${goalPct}%</p>
           </div>
           <div class="soft-card p-5">
             <p class="text-xs uppercase tracking-wider text-bleuprofond/60">Note moyenne</p>
@@ -2514,11 +2678,11 @@
             <p class="text-xs font-semibold uppercase tracking-wider text-bleuprofond/60">Records (Pages)</p>
             <div class="text-xs">
               <span class="text-bleuprofond/60">Plus long :</span>
-              ${longestBook ? `<button type="button" onclick="openBookModal('${longestBook.id}')" class="font-semibold text-bleuprofond hover:text-vieuxrose underline">${escapeHtml(longestBook.titre)}</button> (${longestBook.pages_totales} p.)` : '—'}
+              ${longestBook ? `<button type="button" onclick="openBookModal('${escapeHtml(longestBook.id)}')" class="font-semibold text-bleuprofond hover:text-vieuxrose underline">${escapeHtml(longestBook.titre)}</button> (${longestBook.pages_totales} p.)` : '—'}
             </div>
             <div class="text-xs">
               <span class="text-bleuprofond/60">Plus court :</span>
-              ${shortestBook ? `<button type="button" onclick="openBookModal('${shortestBook.id}')" class="font-semibold text-bleuprofond hover:text-vieuxrose underline">${escapeHtml(shortestBook.titre)}</button> (${shortestBook.pages_totales} p.)` : '—'}
+              ${shortestBook ? `<button type="button" onclick="openBookModal('${escapeHtml(shortestBook.id)}')" class="font-semibold text-bleuprofond hover:text-vieuxrose underline">${escapeHtml(shortestBook.titre)}</button> (${shortestBook.pages_totales} p.)` : '—'}
             </div>
             <div class="text-xs pt-1 border-t border-bleugris/20">
               <span class="text-bleuprofond/60">Meilleur mois (${currentYear}) :</span>
@@ -2529,11 +2693,11 @@
             <p class="text-xs font-semibold uppercase tracking-wider text-bleuprofond/60">Records (Durée)</p>
             <div class="text-xs">
               <span class="text-bleuprofond/60">Plus rapide :</span>
-              ${fastestRead ? `<button type="button" onclick="openBookModal('${fastestRead.book.id}')" class="font-semibold text-bleuprofond hover:text-vieuxrose underline">${escapeHtml(fastestRead.book.titre)}</button> (${fastestRead.days} j)` : '—'}
+              ${fastestRead ? `<button type="button" onclick="openBookModal('${escapeHtml(fastestRead.book.id)}')" class="font-semibold text-bleuprofond hover:text-vieuxrose underline">${escapeHtml(fastestRead.book.titre)}</button> (${fastestRead.days} j)` : '—'}
             </div>
             <div class="text-xs">
               <span class="text-bleuprofond/60">Plus longue :</span>
-              ${slowestRead ? `<button type="button" onclick="openBookModal('${slowestRead.book.id}')" class="font-semibold text-bleuprofond hover:text-vieuxrose underline">${escapeHtml(slowestRead.book.titre)}</button> (${slowestRead.days} j)` : '—'}
+              ${slowestRead ? `<button type="button" onclick="openBookModal('${escapeHtml(slowestRead.book.id)}')" class="font-semibold text-bleuprofond hover:text-vieuxrose underline">${escapeHtml(slowestRead.book.titre)}</button> (${slowestRead.days} j)` : '—'}
             </div>
           </div>
         </div>
@@ -2603,7 +2767,7 @@
           </div>
         </div>
 
-        <h3 class="font-playfair font-bold text-xl text-vieuxrose mb-3">4. Comparatif multi-années (2024 – 2026)</h3>
+        <h3 class="font-playfair font-bold text-xl text-vieuxrose mb-3">4. Comparatif multi-années (${compareYears[0]} – ${compareYears[2]})</h3>
         <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
           <div class="soft-card p-5 overflow-x-auto">
             <table class="w-full text-left text-xs">
@@ -2714,7 +2878,7 @@
     }
 
     /* =========================================================================
-10. PAGE PARAMÈTRES & SYNCHRONISATION BIDIRECTIONNELLE
+       10. PAGE PARAMÈTRES & SYNCHRONISATION BIDIRECTIONNELLE
     ========================================================================= */
     function renderSettings(container) {
       container.innerHTML = `
@@ -2897,7 +3061,7 @@
     }
 
     /* =========================================================================
-11. RECHERCHE MULTI-BASES & SCANNER
+       11. RECHERCHE MULTI-BASES & SCANNER
     ========================================================================= */
     async function fetchFromGoogleBooks(raw, cleanIsbn, isIsbn) {
       if (!GOOGLE_BOOKS_API_KEY) return [];
@@ -2957,7 +3121,7 @@
           auteur: (d.author_name || []).join(', '),
           edition: d.publisher ? d.publisher[0] : '',
           pages: d.number_of_pages_median || 0,
-          genre: (d.subject || []).slice(0, 2).join(', '),
+          genre: (d.subject || []).slice(0, 2).map(s => s.name || s).join(', '),
           resume: '',
           cover: d.cover_i
             ? `https://covers.openlibrary.org/b/id/${d.cover_i}-L.jpg`
@@ -3196,7 +3360,7 @@
     }
 
     /* =========================================================================
-12. MODALE LIVRE (LECTURE SEULE + BOUTON CRAYON / AJOUT / ÉDITION)
+       12. MODALE LIVRE (LECTURE SEULE + BOUTON CRAYON / AJOUT / ÉDITION)
     ========================================================================= */
     let uploadedCoverBase64 = '';
 
@@ -3340,6 +3504,12 @@
       const prixAchatVal = rawPrixInput === '' ? '' : (parseNumberLoose(rawPrixInput) === '' ? '' : parseNumberLoose(rawPrixInput));
       const noteVal = normalizeNoteValue(document.getElementById('f-note').value);
       const resumeVal = document.getElementById('f-resume').value.trim();
+      const statutVal = document.getElementById('f-statut').value;
+      const pagesTotalesVal = Number(document.getElementById('f-pages-totales').value) || 0;
+      let pagesLuesVal = Number(document.getElementById('f-pages-lues').value) || 0;
+      if (statutVal === 'terminé' && pagesLuesVal === 0 && pagesTotalesVal > 0) {
+        pagesLuesVal = pagesTotalesVal;
+      }
 
       const bookObj = {
         ...existing,
@@ -3350,13 +3520,13 @@
         saga: document.getElementById('f-saga').value.trim(),
         ean: document.getElementById('f-ean').value.trim(),
         couverture_url: coverUrl,
-        statut: document.getElementById('f-statut').value,
+        statut: statutVal,
         possession: possessionVal,
         genre: document.getElementById('f-genre').value.trim(),
         format: formatVal,
         note: noteVal,
-        pages_totales: Number(document.getElementById('f-pages-totales').value) || 0,
-        pages_lues: Number(document.getElementById('f-pages-lues').value) || 0,
+        pages_totales: pagesTotalesVal,
+        pages_lues: pagesLuesVal,
         date_debut: document.getElementById('f-date-debut').value,
         date_fin: document.getElementById('f-date-fin').value,
         date_achat: dateAchatVal,
@@ -3408,7 +3578,16 @@
       document.getElementById(id).addEventListener('input', updateModalAutoCalcs);
     });
     document.getElementById('f-couverture-url').addEventListener('input', function() {
-      if (this.value.trim()) document.getElementById('f-cover-preview').src = this.value.trim();
+      const val = this.value.trim();
+      const prev = document.getElementById('f-cover-preview');
+      const titre = document.getElementById('f-titre').value.trim() || 'Livre';
+      const auteur = document.getElementById('f-auteur').value.trim() || '';
+      if (val) {
+        prev.onerror = () => { prev.onerror = null; prev.src = generateCoverSVG(titre, auteur); };
+        prev.src = getCoverUrl({ couverture_url: val, titre, auteur });
+      } else {
+        prev.src = generateCoverSVG(titre, auteur);
+      }
     });
 
     // Listeners navigation
