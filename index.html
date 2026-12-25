@@ -1006,6 +1006,7 @@
       rouletteBook: null,
       randomPalList: [],
       quickPageBookId: null
+      hasLoadedFromSheet: false
     };
 
     let charts = {};
@@ -1093,6 +1094,8 @@
         } else if (data.status === 'ok' && Array.isArray(data.books)) {
           localStorage.setItem(STORAGE_KEY_PIN, pin);
           state.books = data.books.map(normalizeBookFromSheet);
+          state.hasLoadedFromSheet = true;
+
           state.randomPalList = [];
           state.settings.lastSync = new Date().toISOString();
           saveState();
@@ -1129,7 +1132,11 @@
     async function autoPushToSheet() {
       const url = (state.settings.sheetUrl || DEFAULT_SHEET_URL).trim();
       const pin = getSavedPin();
-      if (!url || !pin) return;
+      if (!url || !pin || !state.hasLoadedFromSheet) {
+        updateSyncStatusUI('Synchro bloquée (non chargé)');
+        return;
+      }
+
       updateSyncStatusUI('Synchro en cours...');
       try {
         const res = await fetch(url, {
@@ -2969,6 +2976,8 @@
         if (data.status === 'unauthorized') { lockApp('Code PIN incorrect.'); return; }
         if (data.status === 'ok' && Array.isArray(data.books)) {
           state.books = data.books.map(normalizeBookFromSheet);
+          state.hasLoadedFromSheet = true;
+
           state.randomPalList = [];
           state.settings.lastSync = new Date().toISOString();
           saveState();
